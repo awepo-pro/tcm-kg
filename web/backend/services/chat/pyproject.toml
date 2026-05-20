@@ -1,0 +1,27 @@
+[project]
+name = "chat"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "shared",
+    "flask-login==0.6.3",
+    "flask-sqlalchemy==3.1.1",
+    "torch",
+    "llama-index>=0.14.15",
+    "llama-index-embeddings-huggingface>=0.6.1",
+    "pymysql>=1.1.2",
+    "cryptography>=46.0.5",
+    "flask-cors>=4.0.0",
+    "neo4j>=5.17.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+chat-service = "chat.main:run"
+
+[tool.uv]
+package = true

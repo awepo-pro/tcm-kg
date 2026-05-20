@@ -1,0 +1,12 @@
+tunnel: 54213149-6140-4a42-afe5-eb6b4f6c430f
+credentials-file: /etc/cloudflared/54213149-6140-4a42-afe5-eb6b4f6c430f.json
+protocol: http2
+
+ingress:
+  - hostname: tcm.anton.solutions
+    service: http://chat-service:5001
+
+  - hostname: graph.anton.solutions
+    service: http://graph-service:5000
+
+  - service: http_status:404

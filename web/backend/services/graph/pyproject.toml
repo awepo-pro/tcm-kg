@@ -1,0 +1,21 @@
+[project]
+name = "graph"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "shared",
+    "flask==3.0.0",
+    "flask-cors==4.0.0",
+    "neo4j==5.17.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+graph-service = "graph.main:run"
+
+[tool.uv]
+package = true

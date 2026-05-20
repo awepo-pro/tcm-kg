@@ -1,0 +1,153 @@
+/* pages/HomePage.module.css */
+
+.gridOverlay {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background-image:
+    linear-gradient(rgba(43,122,90,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(43,122,90,0.03) 1px, transparent 1px);
+  background-size: 60px 60px;
+}
+.glowOrb {
+  position: fixed; border-radius: 50%; pointer-events: none; z-index: 1;
+  filter: blur(80px);
+}
+.orb1 { width: 500px; height: 500px; top: -100px; right: -100px; background: radial-gradient(circle, rgba(43,122,90,0.12) 0%, transparent 70%); }
+.orb2 { width: 400px; height: 400px; bottom: -80px; left: -80px;  background: radial-gradient(circle, rgba(0,119,182,0.1) 0%, transparent 70%); }
+
+/* ── Hero ─────────────────────────────────────────────────── */
+.hero {
+  position: relative; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 3rem;
+  max-width: 1300px; margin: 0 auto;
+  padding: 10rem 5% 4rem;
+}
+
+.heroText { flex: 1; max-width: 560px; }
+
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 0.82rem; font-weight: 700; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--herb-green);
+  background: var(--btn-bg);
+  border: 1px solid rgba(43,122,90,0.2);
+  padding: 6px 14px; border-radius: 50px; margin-bottom: 1.5rem;
+}
+
+.h1 {
+  font-size: clamp(2.5rem, 5.5vw, 4.2rem);
+  font-weight: 900; letter-spacing: -2px; line-height: 1.1;
+  margin-bottom: 1.2rem;
+}
+.serif { font-family: 'Noto Serif SC', serif; }
+.accent { background: linear-gradient(135deg, var(--herb-green), var(--tech-blue)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+
+.heroDesc { font-size: 1.08rem; color: var(--text-muted); line-height: 1.75; margin-bottom: 2.2rem; }
+
+.cta { display: flex; gap: 1rem; flex-wrap: wrap; }
+
+.ctaPrimary, .ctaSecondary {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 0.85rem 1.8rem; border-radius: 16px;
+  font-weight: 700; font-size: 1rem; transition: all 0.3s ease;
+}
+.ctaPrimary {
+  background: linear-gradient(135deg, var(--herb-green), var(--tech-blue));
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(43,122,90,0.28);
+}
+.ctaPrimary:hover  { transform: translateY(-3px); box-shadow: 0 12px 32px rgba(43,122,90,0.38); }
+.ctaSecondary {
+  background: var(--glass-bg); border: 1px solid var(--glass-border);
+  color: var(--text-main);
+  backdrop-filter: blur(8px);
+}
+.ctaSecondary:hover { background: var(--btn-bg); border-color: var(--herb-green); color: var(--herb-green); }
+
+/* ── Stat cards ───────────────────────────────────────────── */
+.heroVisual {
+  position: relative; width: 340px; height: 360px; flex-shrink: 0;
+}
+
+.statCard {
+  position: absolute;
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  padding: 1.2rem 1.4rem;
+  box-shadow: 0 8px 32px var(--card-shadow);
+  width: 175px;
+  animation: float 6s ease-in-out infinite;
+}
+.card1 { top: 0;   left: 0;   animation-delay: 0s;   }
+.card2 { top: 80px; right: 0; animation-delay: -2s;  }
+.card3 { bottom: 0; left: 40px; animation-delay: -4s; }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0);    }
+  50%       { transform: translateY(-10px); }
+}
+
+.statIcon { font-size: 1.8rem; display: block; margin-bottom: 0.4rem; }
+.statLabel { font-size: 0.75rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+.statValue { font-size: 1.35rem; font-weight: 900; color: var(--herb-green); letter-spacing: -0.5px; margin: 0.15rem 0; }
+.statSub   { font-size: 0.72rem; color: var(--text-muted); }
+
+/* ── Section label ────────────────────────────────────────── */
+.sectionLabel {
+  position: relative; z-index: 2; text-align: center;
+  padding: 1.5rem 0 0.5rem;
+  font-size: 0.8rem; font-weight: 700; letter-spacing: 0.2em;
+  text-transform: uppercase; color: var(--text-muted);
+}
+
+/* ── Service cards ────────────────────────────────────────── */
+.grid {
+  position: relative; z-index: 2;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 1.5rem; max-width: 1300px; margin: 1.5rem auto 0;
+  padding: 0 5% 4rem;
+}
+
+.serviceCard {
+  background: var(--card-bg);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  padding: 2rem 1.6rem;
+  cursor: pointer;
+  transition: all 0.35s ease;
+  display: flex; flex-direction: column; gap: 0.6rem;
+  opacity: 0; transform: translateY(30px);
+  box-shadow: 0 4px 20px var(--card-shadow);
+  color: var(--text-main);
+}
+.serviceCard.visible { opacity: 1; transform: translateY(0); transition: opacity 0.5s ease, transform 0.5s ease, box-shadow 0.35s ease, border-color 0.35s ease; }
+.serviceCard:hover {
+  transform: translateY(-8px) !important;
+  box-shadow: 0 16px 40px var(--card-hover-shadow);
+  border-color: var(--herb-green);
+}
+
+.iconBox { font-size: 2rem; }
+.serviceCard h3 { font-size: 1.15rem; font-weight: 900; }
+.serviceCard p  { font-size: 0.9rem; color: var(--text-muted); line-height: 1.6; flex: 1; }
+.cardArrow { font-size: 0.85rem; font-weight: 700; color: var(--herb-green); margin-top: 0.5rem; }
+
+/* ── Footer ───────────────────────────────────────────────── */
+.footer {
+  position: relative; z-index: 2;
+  text-align: center; padding: 1.2rem;
+  font-size: 0.8rem; color: var(--text-muted);
+  border-top: 1px solid var(--divider);
+}
+
+@media (max-width: 1024px) {
+  .grid { grid-template-columns: repeat(2, 1fr); }
+  .heroVisual { display: none; }
+}
+@media (max-width: 600px) {
+  .grid { grid-template-columns: 1fr; }
+  .hero { padding-top: 7rem; }
+}

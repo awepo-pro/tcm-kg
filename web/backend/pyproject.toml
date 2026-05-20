@@ -1,0 +1,27 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.10"
+# You can list all your APIs here if you want to install them all at once
+dependencies = [
+    "shared", 
+]
+
+[tool.uv.workspace]
+members = [
+    "shared",
+    "services/*"
+]
+
+[tool.uv.sources]
+shared = { workspace = true }
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

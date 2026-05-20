@@ -1,0 +1,30 @@
+# Ignore the virtual environment from the host machine
+.venv/
+venv/
+env/
+
+# Ignore Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ignore IDE settings
+.vscode/
+.idea/
+
+# Ignore Docker files themselves (optional)
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Ignore git metadata
+.git
+.gitignore
+
+
+# .dockerignore
+**/.venv
+**/__pycache__
+**/.git
+**/.pytest_cache
+*.pyc

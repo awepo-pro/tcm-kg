@@ -1,0 +1,99 @@
+/* components/Navbar.module.css */
+.nav {
+  position: fixed;
+  top: 0; width: 100%;
+  z-index: 1000;
+  background: var(--nav-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--glass-border);
+  transition: background 0.4s ease;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 5%;
+  gap: 16px;
+}
+
+.logo {
+  font-weight: 900;
+  font-size: 1.5rem;
+  letter-spacing: -1px;
+  background: linear-gradient(to right, var(--herb-green), var(--tech-blue));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  white-space: nowrap;
+}
+
+.links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  justify-content: center;
+}
+
+.item {
+  padding: 0.5rem 1.1rem;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+.item:hover { background: var(--history-hover); color: var(--herb-green); }
+.active    { background: var(--history-active); color: var(--herb-green); }
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.themeBtn {
+  background: none; border: none;
+  font-size: 1.4rem; cursor: pointer;
+  padding: 4px 6px; border-radius: 50%;
+  transition: transform 0.3s ease;
+  line-height: 1;
+}
+.themeBtn:hover { transform: scale(1.15) rotate(10deg); }
+
+.userRow { display: flex; align-items: center; gap: 10px; }
+
+.username {
+  font-weight: 700;
+  color: var(--herb-green);
+}
+
+.authBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.5rem 1.2rem;
+  border-radius: 14px;
+  background: var(--btn-bg);
+  color: var(--herb-green);
+  border: 1px solid var(--herb-green);
+  font-family: 'Nunito', sans-serif;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+.authBtn:hover {
+  background: var(--herb-green);
+  color: var(--btn-hover-text);
+  box-shadow: 0 5px 15px rgba(82,183,136,0.3);
+  transform: scale(1.05);
+}
+
+@media (max-width: 768px) {
+  .links { display: none; }
+  .bar { padding: 0.9rem 4%; }
+}

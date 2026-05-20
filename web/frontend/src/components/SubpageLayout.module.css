@@ -1,0 +1,15 @@
+/* components/SubpageLayout.module.css */
+.root {
+  min-height: 100vh;
+  background: var(--bg-main);
+  background-image: var(--bg-gradient);
+  background-attachment: fixed;
+  transition: background 0.4s ease;
+}
+
+.main {
+  padding-top: 68px; /* nav height */
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}

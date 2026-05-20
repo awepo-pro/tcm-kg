@@ -1,0 +1,89 @@
+/* styles/globals.css — CSS variables, resets, shared utilities */
+
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;900&family=Noto+Serif+SC:wght@400;600;700&display=swap');
+
+/* ── Theme variables ───────────────────────────────────────── */
+:root {
+  --herb-green: #2b7a5a;
+  --herb-dark:  #1a4d38;
+  --herb-deep:  #0d2b1f;
+  --tech-blue:  #0077b6;
+  --bg-main:    #f8fcfb;
+  --bg-gradient: linear-gradient(135deg, #f8fcfb 0%, #eaf4f0 50%, #d4e8df 100%);
+  --glass-bg:   rgba(255,255,255,0.65);
+  --glass-border: rgba(0,0,0,0.08);
+  --text-main:  #1e2926;
+  --text-muted: #536660;
+  --nav-bg:     rgba(255,255,255,0.75);
+  --card-bg:    rgba(255,255,255,0.7);
+  --card-shadow: rgba(0,0,0,0.05);
+  --card-hover-shadow: rgba(0,0,0,0.12);
+  --btn-bg:     rgba(43,122,90,0.1);
+  --btn-hover-text: #ffffff;
+  --input-bg:   rgba(255,255,255,0.8);
+  --input-border: rgba(43,122,90,0.2);
+  --history-hover: rgba(43,122,90,0.08);
+  --history-active: rgba(43,122,90,0.15);
+  --scrollbar-thumb: rgba(43,122,90,0.25);
+  --graph-bg:   rgba(255,255,255,0.4);
+  --network-bg: #eef6f2;
+  --result-hover: rgba(43,122,90,0.07);
+  --result-selected-bg: rgba(43,122,90,0.12);
+  --neighbor-tag-bg: rgba(43,122,90,0.1);
+  --divider:    rgba(0,0,0,0.06);
+  --panel-bg:   linear-gradient(160deg, #0d2b1f 0%, #1a4d38 45%, #0f3d2a 100%);
+}
+
+[data-theme="dark"] {
+  --bg-main:    #050d09;
+  --bg-gradient: linear-gradient(135deg, #050d09 0%, #07130d 60%, #060f0b 100%);
+  --herb-green: #4ecb8d;
+  --tech-blue:  #00c2d4;
+  --glass-bg:   rgba(255,255,255,0.03);
+  --glass-border: rgba(255,255,255,0.09);
+  --glass-inset: inset 0 1px 0 rgba(255,255,255,0.08);
+  --glass-outer: 0 8px 32px rgba(0,0,0,0.42);
+  --text-main:  #e8f2ec;
+  --text-muted: #6b8c7a;
+  --nav-bg:     rgba(5,13,9,0.72);
+  --card-bg:    rgba(255,255,255,0.04);
+  --card-shadow: rgba(0,0,0,0.45);
+  --card-hover-shadow: rgba(0,0,0,0.65);
+  --btn-bg:     rgba(78,203,141,0.1);
+  --btn-hover-text: #050d09;
+  --input-bg:   rgba(255,255,255,0.05);
+  --input-border: rgba(78,203,141,0.2);
+  --history-hover: rgba(78,203,141,0.08);
+  --history-active: rgba(78,203,141,0.16);
+  --scrollbar-thumb: rgba(78,203,141,0.22);
+  --graph-bg:   rgba(5,13,9,0.5);
+  --network-bg: #060f09;
+  --result-hover: rgba(78,203,141,0.09);
+  --result-selected-bg: rgba(78,203,141,0.18);
+  --neighbor-tag-bg: rgba(78,203,141,0.12);
+  --divider:    rgba(255,255,255,0.06);
+}
+
+/* ── Reset ─────────────────────────────────────────────────── */
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%;
+  font-family: 'Nunito', sans-serif;
+  background: var(--bg-main);
+  color: var(--text-main);
+  transition: background 0.4s ease, color 0.4s ease;
+  overflow-x: hidden;
+}
+
+a { text-decoration: none; color: inherit; }
+
+/* ── Scrollbar ─────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
+
+/* ── Chat message paragraph styles ────────────────────────── */
+.paragraph { margin-bottom: 0.5rem; line-height: 1.7; }
+.paragraph.with-title .title { font-weight: 700; color: var(--herb-green); margin-bottom: 0.15rem; }
+.paragraph.with-title .content { line-height: 1.7; }

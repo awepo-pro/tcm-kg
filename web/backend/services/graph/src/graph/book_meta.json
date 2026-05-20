@@ -1,0 +1,14 @@
+[
+    {
+        "name": "中药学-中医药出版社 十版 大学教材",
+        "database": "tcmteachbook2",
+        "author": "佚名",
+        "path": "tcm_pdfs/中药学-中医药出版社 十版 大学教材.pdf"
+    },
+    {
+        "name": "中医基础理论",
+        "database": "tcmteachbook3",
+        "author": "佚名",
+        "path": "tcm_pdfs/中医基础理论.pdf"
+    }
+]

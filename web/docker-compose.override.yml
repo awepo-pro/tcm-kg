@@ -1,0 +1,19 @@
+# Local development overrides — NOT for remote deployment.
+# Docker Compose merges this automatically when present.
+# Keep this file on your dev machine only; do not copy to the server.
+#
+# Live source reload now comes from `develop.watch` in docker-compose.yml.
+# Start the stack with `docker compose up --watch` to pick up host edits.
+
+services:
+  chat-service:
+    environment:
+      - FLASK_ENV=development
+      - PYTHONPATH=/app/services/chat/src:/app/shared/src
+    command: ["python", "-c", "from chat.main import run; run()"]
+
+  graph-service:
+    environment:
+      - FLASK_ENV=development
+      - PYTHONPATH=/app/services/graph/src:/app/shared/src
+    command: ["python", "-c", "from graph.main import run; run()"]

@@ -1,0 +1,11 @@
+[project]
+name = "load-tcm"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "neo4j>=6.1.0",
+    "sentence-transformers>=5.3.0",
+    "tqdm>=4.67.3",
+]

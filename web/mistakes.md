@@ -76,3 +76,52 @@ services:
   2. Is the container running (`docker compose ps`)? → if Exited, watch cannot help; rebuild or bind-mount first.
   3. Is the watch rule `sync+restart` and is `docker compose watch` (or `up --watch`) actually active? → plain `sync` only copies the file; the Python process won't re-import on its own.
 - See [CLAUDE.md → Docker Iteration Loop](./CLAUDE.md#docker-iteration-loop-important) for the canonical workflow.
+
+---
+
+## 2. [DOCKER-02] Iteration Loop - Used `docker cp` as a workaround instead of restarting the stack with `--watch`
+
+**Problem**:
+- While fixing a RAG path bug in `backend/shared/src/shared/config.py`, edited the file on the host and then ran `docker restart web-chat-service-1` to validate. The runtime error persisted because the container was started via `sudo docker compose up` (no `--watch`), so the host edit never synced into the running container.
+- Instead of stopping the stack and restarting it correctly with `docker compose up --watch`, used `docker cp` to push the corrected `config.py` into the running container, then restarted just that container. The fix appeared to work, but the in-container state was now diverged from any image rebuild path.
+- Root cause of the agentic mistake: did not check whether `--watch` was active before assuming host edits would propagate. Skipped the diagnostic "how was the stack started?" question entirely.
+- **Lines of Code (Mistake)** — the band-aid sequence:
+```bash
+# Edited config.py on host, then:
+docker restart web-chat-service-1                # ← edit didn't sync, container has stale config.py
+# Diagnosed the no-sync, then patched the live container directly:
+docker cp .../config.py web-chat-service-1:/app/shared/src/shared/config.py
+docker restart web-chat-service-1
+```
+
+**Impact**:
+- The fix lives only inside the running container's writable layer. Any future `docker compose up --build` or `docker compose down && up` rebuilds the image from the host source — which IS correct now, so this happens to be safe — but if the host source had drifted, `docker cp` would have masked the divergence until a rebuild silently reverted the change.
+- Sets a bad pattern: future agents reading the session may learn "when host edit doesn't propagate, use `docker cp`" instead of "use the documented `--watch` workflow."
+- Wasted an iteration cycle (restart → still broken → diagnose env vs file mismatch → docker cp → restart again) that a single `docker compose down && docker compose up --watch` would have resolved.
+
+**Fix**:
+- Before editing a host file expecting it to propagate, verify the iteration loop:
+```bash
+docker compose ps                           # is the container even up?
+ps -ef | grep "compose.*watch"              # is `--watch` running, or just `up`?
+```
+- If `--watch` is not active, restart the stack properly instead of patching the container:
+```bash
+docker compose down
+docker compose up --watch                   # host edits to watch.path now sync into the container
+```
+- If a one-shot validation is needed without restarting (e.g., the user has long-running state in other containers), explicitly call out that `docker cp` is a temporary band-aid and follow up with a clean rebuild:
+```bash
+docker cp <host-file> <container>:<path>    # band-aid only
+docker compose up -d --build <service>      # canonical fix afterwards
+```
+
+**Prevention**:
+- Mental model: **Before relying on a host edit to take effect in Docker, prove the propagation channel is active.** The three valid channels are: (a) `--build`, (b) bind-mount volumes, (c) `docker compose up --watch` with `sync+restart`. `docker restart` alone is NOT a channel.
+- Diagnostic order when "host fix didn't apply":
+  1. `docker compose ps` — is the container running?
+  2. How was it started? `up`, `up -d`, `up --watch`? Only `--watch` propagates host edits.
+  3. `docker exec <c> cat <path>` — is the in-container file actually updated?
+  4. Only after (1)–(3) decide between rebuild vs. restart with `--watch` vs. bind-mount.
+- Do NOT reach for `docker cp` as the first response. It papers over the real iteration-loop misconfiguration and trains a fragile habit.
+- Cross-ref [DOCKER-01](#1-docker-01-image-layer---docker-compose-restart-does-not-pick-up-host-source-edits): same root mental model (images are immutable), but DOCKER-01 catches the issue from the "I rebuilt wrong" angle, DOCKER-02 catches it from the "I patched wrong" angle.

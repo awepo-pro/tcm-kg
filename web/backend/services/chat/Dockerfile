@@ -37,14 +37,14 @@ COPY backend/shared ./shared
 COPY backend/services/chat/pyproject.toml ./services/chat/
 
 # 5. Install dependencies only (cached layer - no source needed yet)
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv sync --frozen --no-dev --package chat --no-install-project
 
 # 6. Copy application source
 COPY backend/services/chat/src ./services/chat/src
 
 # Install the project itself (deps already cached above)
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv sync --frozen --no-dev --package chat
 
 # 7. Copy the built frontend where Flask expects it

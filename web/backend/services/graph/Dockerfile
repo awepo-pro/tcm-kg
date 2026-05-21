@@ -22,14 +22,14 @@ COPY shared ./shared
 COPY services/graph/pyproject.toml ./services/graph/
 
 # 4. Install dependencies only (cached layer - no source needed yet)
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv sync --frozen --no-dev --package graph --no-install-project
 
 # 5. Copy the application source
 COPY services/graph/src ./services/graph/src
 
 # 6. Install the project itself (deps already cached above)
-RUN --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv sync --frozen --no-dev --package graph
 
 # Ensure the virtual environment is on PATH

@@ -11,8 +11,20 @@ class LoggingManager:
     DEFAULT_CONFIG = {
         "version": 1,
         "disable_existing_loggers": False,
-        "formatters": {},
-        "handlers": {},
+        "formatters": {
+            "detailed": {
+                "format": "%(asctime)s - %(name)s - %(levelname)s - %(filename)s:%(lineno)d - %(message)s",
+                "datefmt": "%Y-%m-%d %H:%M:%S"
+            },
+        },
+        "handlers": {
+            "console": {
+                "class": "logging.StreamHandler",
+                "level": "INFO",
+                "formatter": "detailed",
+                "stream": "ext://sys.stdout"
+            },
+        },
         "root": {
             "level": "INFO",
             "handlers": ["console"]
@@ -20,13 +32,14 @@ class LoggingManager:
     }
         
     def __init__(self, config_file: Optional[str] = None, config_dict: Optional[dict[str, Any]] = None):
-        if not config_file and not config_dict:
-            return 
-        
         self.config_file = config_file
         self.config_dict = config_dict
         self._current_config = None
         self._is_configured = False
+
+        if not config_file and not config_dict:
+            return
+
         self.build()
 
     def save_config(self, config: Optional[dict[str, Any]] = None, filename: str = "logging_config.json") -> Path:

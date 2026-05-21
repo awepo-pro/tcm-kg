@@ -1,0 +1,58 @@
+**Task:**  
+Convert the following malformed Python-like data into a **valid Python `list` of `tuples`** that can be directly executed (e.g., with `eval()` or as a variable assignment). Specifically:  
+
+1. **Dictionary Fixes**:  
+   - All keys **must be double-quoted strings** (e.g., `方剂` → `"方剂"`).  
+   - Nested dictionaries/arrays must follow Python syntax (e.g., `["羌活"]`, not `[羌活]`).  
+
+2. **Bracket Validation**:  
+   - Ensure `《...》` pairs are **closed properly** (e.g., `《医学心悟》` not `《医学心悟`).  
+   - Fix any mismatched `()`, `[]`, or `{{}}` in the data.  
+
+3. **Python Compatibility**:  
+   - **Output must be parseable as Python code** (e.g., works with `ast.literal_eval()` or `eval()`).  
+   - Preserve the outer `[...]` (Python list) and inner `(...)` (tuples) structure.  
+
+---
+
+### **Example**  
+**Input (Invalid):**  
+```python
+[  
+    ["防风", "主治", "筋脉挛急", {{证型: "风寒湿痹", 配伍: [羌活, 独活], 方剂(出处): "《医学心悟"}}],  
+]
+```
+
+**Output (Valid Python):**  
+```python
+[  
+    ["防风", "主治", "筋脉挛急", {{"证型": "风寒湿痹", "配伍": ["羌活", "独活"], "方剂(出处)": "《医学心悟》"}}],  
+]
+```
+
+---
+
+### **Key Requirements for Valid Python Output**:  
+1. **Syntax**: Must be valid Python (e.g., no unquoted keys, balanced brackets).  
+2. **Structure**:  
+   - Outer container: `[...]` (Python list).  
+   - Inner items: `(...)` (tuples) or `{{...}}` (dictionaries).  
+3. **Quoting**:  
+   - Dictionary keys: Always `"key"` (e.g., `"证型"`).  
+   - Strings: Can use `"..."` or `'...'`, but **consistent**.  
+4. **Brackets**:  
+   - Ensure `[]`, `{{}}`, `《》` pairs are **closed**.  
+
+---
+
+The output should be in python list, don't output any extra information!
+
+---
+
+### **Now Fix This Input**:  
+```python
+{problematic_input}
+```
+
+<< Output >>
+[

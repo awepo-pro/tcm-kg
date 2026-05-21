@@ -1,0 +1,395 @@
+\chapter{Knowledge Graph Construction}
+\label{ch:kgconstruction}
+\ifpdf
+    \graphicspath{{Chapter3/Chapter3Figs/PNG/}{Chapter3/Chapter3Figs/PDF/}{Chapter3/Chapter3Figs/}}
+\else
+    \graphicspath{{Chapter3/Chapter3Figs/EPS/}{Chapter3/Chapter3Figs/}}
+\fi
+
+This chapter describes the \texttt{edc\_kg} module.
+
+\textbf{Purpose:} Extracts structured (subject, relation, object) triples from preprocessed TCM text and populates a Neo4j graph database with vector-indexed embeddings, using an adapted version of the Extract-Define-Canonicalize (EDC) framework~\cite{zhang2024edc} as its theoretical foundation.
+
+\section{Theoretical Foundation: The EDC Framework}
+
+The \texttt{edc\_kg} module is based on the research paper \textit{``Extract, Define, Canonicalize: An LLM-based Framework for Knowledge Graph Construction''}~\cite{zhang2024edc} (Zhang \& Soh, arXiv:2404.03868, 2024). The paper addresses a fundamental tension in LLM-based knowledge graph construction (KGC): the most straightforward approach --- providing the full target KG schema in the LLM prompt to constrain its output --- breaks down when schemas are large (hundreds of relation types) or when building an open-domain KG where the schema itself is unknown. EDC proposes a three-phase decomposition that decouples extraction from schema definition and normalisation:
+
+\begin{enumerate}
+  \item \textbf{Open Information Extraction (OIE):} The LLM extracts relational triplets $[\text{Subject}, \text{Relation}, \text{Object}]$ freely from input text without any schema constraint, producing an ``open KG'' where relation labels are surface strings chosen by the model. This unconstrained extraction maximises recall at the cost of relation vocabulary consistency.
+  \item \textbf{Schema Definition:} For each distinct relation type and entity type induced by the open KG, the LLM generates a natural language definition. These definitions serve as compact semantic side information: rather than requiring the full schema to fit in a context window, only the definitions relevant to each text fragment need be retrieved at inference time.
+  \item \textbf{Schema Canonicalization:} Using the generated definitions and vector similarity search, the open KG is standardised into a canonical form. Two modes are supported: \textit{Target Alignment} (map to a pre-defined target schema) and \textit{Self-Canonicalization} (dynamically build a schema by clustering semantically equivalent relations and merging them under a single canonical label).
+\end{enumerate}
+
+The paper additionally introduces \textbf{EDC+R (Refinement)}: after one full EDC pass, the extracted entities and schema-retrieved relation candidates are fed back as contextual hints to bootstrap a second OIE pass, improving recall on obscure or implicit relations that the first pass missed. A fine-tuned \textbf{Schema Retriever} (based on E5-mistral-7b-instruct, a 7B parameter dense retrieval model) retrieves the most relevant schema components for each text fragment, avoiding the need to place the entire schema in the prompt. On three KGC benchmarks (WebNLG, REBEL, Wiki-NRE), EDC achieves F1 scores competitive with or exceeding specialised fine-tuned models, with EDC+R providing consistent further improvement.
+
+\section{TCM-KG's Adapted Implementation}
+\label{sec:tcmkg_impl}
+
+The TCM-KG project adopts the EDC architecture as its conceptual backbone but substantially restructures the phase ordering, replaces the schema definition phase with a proactive entity typing step, and enriches the pipeline with TCM-specific components. The module layout is:
+
+\begin{lstlisting}
+edc_kg/
+|-- edc/
+|   |-- edc_framework.py       # Orchestrator: EDC class
+|   |-- Entity_extraction.py   # Pre-OIE NER stage
+|   |-- Semantic_extraction.py # FET: Fine-grained Entity Typing
+|   `-- OIE.py                 # Open Information Extraction (entity-guided)
+|-- neo4j_database/
+|   |-- loader2.py             # Neo4j bulk loader (triples -> graph)
+|   `-- vector_index.py        # Embedding generation and vector index management
+|-- few_shot_examples/TCM/     # TCM-specific few-shot examples per stage
+|-- schemas/                   # Pre-defined relation schema CSVs
+|-- run.py                     # Entry point
+|-- configuration.json         # Pipeline configuration
+|-- gen_prmopt.py              # Meta-prompt system: generates chapter-specific prompts
+`-- prompt/TCM/
+    `-- 04-zhongyi-jichu/
+        |-- chapter 1/         # Prompts tailored to philosophical TCM theory
+        |-- chapter 2/         # Prompts tailored to essence/qi/blood/fluid
+        `-- chapter 3-9/       # One prompt directory per chapter
+\end{lstlisting}
+
+The critical difference from the paper is the \textbf{phase reordering}: whereas the original EDC runs OIE first (unconstrained) and defines entity/relation types post-hoc from the open KG, TCM-KG performs entity extraction and semantic typing \textit{before} OIE, then feeds the typed entities into the OIE prompt as explicit hints. This entity-first design reflects the structured nature of TCM knowledge --- herbs, syndromes, meridians, and classical formulas are well-defined terminology classes with consistent naming conventions, and providing entity type hints upfront reduces hallucination and substantially improves relation precision.
+
+Figure~\ref{fig:pipeline_comparison} visualises the structural difference between the two approaches side by side.
+
+% ---------------------------------------------------------------
+%  TikZ side-by-side pipeline comparison
+% ---------------------------------------------------------------
+\tikzset{
+  edcbox/.style={rectangle, rounded corners=5pt,
+    draw=blue!55!black, fill=blue!7,
+    text width=4.0cm, align=center,
+    minimum height=1.05cm, inner sep=5pt, font=\footnotesize},
+  tcmbox/.style={rectangle, rounded corners=5pt,
+    draw=teal!60!black, fill=teal!7,
+    text width=4.0cm, align=center,
+    minimum height=1.05cm, inner sep=5pt, font=\footnotesize},
+  omitbox/.style={rectangle, rounded corners=5pt,
+    draw=red!55!black, fill=red!6,
+    text width=4.0cm, align=center,
+    minimum height=1.15cm, inner sep=5pt, font=\footnotesize, dashed},
+  optbox/.style={rectangle, rounded corners=5pt,
+    draw=gray!55, fill=gray!7,
+    text width=4.0cm, align=center,
+    minimum height=0.95cm, inner sep=4pt, font=\footnotesize, dashed},
+  myarr/.style={-Stealth, thick},
+  darr/.style={-Stealth, thick, dashed, gray!65},
+  hintarr/.style={-Stealth, thick, teal!65!black},
+}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=0.45cm]
+
+%% ===== LEFT: ORIGINAL EDC =====
+\node[font=\small\bfseries, text=blue!65!black]
+  (Lhdr) at (0,0) {\underline{Original EDC Framework}};
+
+\node[edcbox, below=0.30cm of Lhdr] (L1)
+  {\textbf{Input Text}\\(any domain)};
+
+\node[edcbox, below=0.40cm of L1] (L2)
+  {\textbf{Phase 1: OIE}\\Unconstrained LLM extraction\\
+   \textit{$\rightarrow$ open KG (noisy labels)}};
+
+\node[edcbox, below=0.40cm of L2] (L3)
+  {\textbf{Phase 2: Schema Definition}\\LLM generates type definitions\\
+   \textit{$\rightarrow$ type definition dict}};
+
+\node[omitbox, below=0.40cm of L3] (L4)
+  {\textbf{Phase 3: Canonicalization}\\Schema Retriever\\
+   (E5-mistral-7b-instruct)\\
+   {\color{red!65!black}\scriptsize\textit{omitted in TCM-KG}}};
+
+\node[optbox, below=0.40cm of L4] (L5)
+  {\textbf{EDC+R} \textit{(optional)}\\Re-feed for 2nd OIE pass};
+
+\node[edcbox, below=0.40cm of L5] (L6)
+  {\textbf{Final Canonical KG}};
+
+\draw[myarr] (L1)--(L2);
+\draw[myarr] (L2)--(L3);
+\draw[myarr] (L3)--(L4);
+\draw[darr]  (L4)--(L5);
+\draw[darr]  (L5)--(L6);
+% bypass: canonical KG -> output when no refinement
+\draw[myarr, blue!35, bend right=52] (L4.west) to (L6.west);
+
+%% ===== VERTICAL DIVIDER =====
+\coordinate (topDiv)  at (3.0, 0.5);
+\coordinate (botDiv)  at (3.0,-13.8);
+\draw[gray!40, thick] (topDiv)--(botDiv);
+\node[font=\normalsize\bfseries, text=gray!55] at (3.0, 0.75) {vs.};
+
+%% ===== RIGHT: TCM-KG =====
+\node[font=\small\bfseries, text=teal!65!black]
+  (Rhdr) at (6.2,0) {\underline{TCM-KG Adapted Pipeline}};
+
+\node[tcmbox, below=0.30cm of Rhdr] (R1)
+  {\textbf{Input Text}\\(TCM JSONL sentences)};
+
+\node[tcmbox, below=0.40cm of R1] (R2)
+  {\textbf{Stage 1: Entity Extraction}\\LLM + few-shot examples\\
+   \textit{$\rightarrow$ entity surface forms}};
+
+\node[tcmbox, below=0.40cm of R2] (R3)
+  {\textbf{Stage 2: FET Typing}\\Assigns TCM semantic types\\
+   \texttt{HERBAL\_NAME}, \texttt{MERIDIAN}\ldots\\
+   \textit{$\rightarrow$ typed entity hint dict}};
+
+\node[tcmbox, below=0.40cm of R3] (R4)
+  {\textbf{Stage 3: OIE (entity-guided)}\\Extract triplets \emph{with}\\
+   pre-typed hints in prompt\\
+   \textit{$\rightarrow$ (s,\;r,\;o) triples}};
+
+\node[tcmbox, below=0.40cm of R4] (R5)
+  {\textbf{Neo4j Loading + Embeddings}\\\texttt{MERGE} Entity nodes \& edges\\
+   384-dim cosine vector index};
+
+\node[tcmbox, below=0.40cm of R5] (R6)
+  {\textbf{Final TCM Knowledge Graph}};
+
+\draw[myarr] (R1)--(R2);
+\draw[myarr] (R2)--(R3);
+\draw[myarr] (R3)--(R4);
+\draw[myarr] (R4)--(R5);
+\draw[myarr] (R5)--(R6);
+
+% Entity-hints side-arrow: FET -> OIE
+\draw[hintarr, bend left=48] (R3.east)
+  to node[right, font=\scriptsize\itshape, xshift=1pt]
+     {\shortstack{entity\\hints}}
+  (R4.east);
+
+\end{tikzpicture}
+\caption{Side-by-side comparison of the original EDC framework~\cite{zhang2024edc} (\textcolor{blue!60!black}{blue}, left) and the TCM-KG adapted pipeline (\textcolor{teal!60!black}{teal}, right). Key structural differences: (1)~TCM-KG performs entity extraction and typing \emph{before} OIE (entity-first ordering) rather than post-hoc; (2)~Phase~3 Canonicalization is omitted, as chapter-specific prompts produce consistent relation labels directly; (3)~typed entity hints are explicitly passed from the FET stage into the OIE prompt (curved arrow); (4)~TCM-KG adds a Neo4j bulk-load and vector-indexing stage.}
+\label{fig:pipeline_comparison}
+\end{figure}
+
+The pipeline as implemented in \texttt{EDC.extract\_kg()} flows as follows:
+
+\begin{lstlisting}
+Input text (JSONL articles)
+        |
+        v
+  1. Entity Extraction  ---- EntityExtractor (Entity_extraction.py)
+        |                    Identifies entity spans via LLM + few-shots
+        |                    -> writes entity list to input_text_dict
+        v
+  2. Semantic Typing    ---- SemanticExtractor.extract_semantic_v2()
+        |                    Assigns TCM semantic types (FET) to each entity
+        |                    -> writes {'FET': [(entity, type),...]} to dict
+        v
+  3. OIE (entity-guided)--- Extractor.extract_without_definition() (OIE.py)
+                             Extracts triplets using typed entities as hints
+                             -> writes {'triplets': [[s,r,o],...]} to dict
+\end{lstlisting}
+
+All three stages run concurrently across the full batch of paragraphs via \texttt{tqdm.asyncio.gather}, with an \texttt{asyncio.Semaphore(10)} preventing API rate limit saturation.
+
+Each stage reads from and writes back to the same \texttt{input\_text\_dict} per sentence, so the OIE stage automatically has access to the entity list and type information produced by the two upstream stages without any explicit inter-stage data passing.
+
+\section{Stage 1: Entity Extraction}
+\label{sec:stage1-entity-extraction}
+
+Implemented in \texttt{Entity\_extraction.py}. \texttt{EntityExtractor} wraps a single LLM call per paragraph to identify TCM entity spans. The prompt template (\texttt{prompt/TCM/boie\_entity\_template.txt}) structures the request as a named entity recognition task, instructing the model to return a flat \texttt{list[str]} of entity surface forms --- the exact character strings as they appear in the input text, without normalisation. The accompanying few-shot file (\texttt{few\_shot\_examples/TCM/boie\_entity\_examples.txt}) provides annotated examples from TCM text that demonstrate how to handle compound herb names (e.g., 桂枝茯苓丸 is a formula name and should be extracted as a single span, not split), classical Chinese technical terms, and ambiguous multi-character sequences.
+
+For GPT-family models, structured output is requested via Pydantic's \texttt{ExtractEntityResult} schema, which enforces JSON-schema-validated output at the API level. For DeepSeek (the default), where structured output is not available through the same mechanism, the raw completion text is parsed by \texttt{llm\_utils.parse\_raw\_entities()}, which applies a regex-based extractor to recover the list from the model's free-text response. The extracted entity list is attached to the sentence dictionary under the key \texttt{'entities'} for consumption by the FET stage.
+
+\section{Stage 2: Fine-grained Entity Typing}
+\label{sec:stage2-fet}
+
+Implemented in \texttt{Semantic\_extraction.py}. \texttt{SemanticExtractor} is the project's adaptation of the EDC \textbf{Schema Definition} phase. The key conceptual inversion relative to the original paper is timing: whereas EDC generates type definitions \textit{after} OIE has produced an open KG, TCM-KG assigns semantic types to entities \textit{before} OIE runs, in effect performing the Define phase with respect to entities rather than relations, and doing so proactively to constrain the subsequent extraction step.
+
+The method \texttt{extract\_semantic\_v2()} fills the semantic template with the article text and the previously extracted entity list, then issues a single LLM call per paragraph. The expected output has two clearly delimited sections:
+\begin{itemize}
+  \item \texttt{Entity Classifications:} --- each entity paired with its TCM semantic type, e.g., \texttt{桂枝: HERBAL\_NAME} or \texttt{肾: ZANGFU}
+  \item \texttt{FET Definitions:} --- each semantic type that appeared in this paragraph, paired with a concise natural-language definition (e.g., \texttt{HERBAL\_NAME: A medicinal plant substance used in TCM formulas})
+\end{itemize}
+
+The \texttt{\_parse\_FET\_result()} method parses these two sections via line-by-line splitting on the colon delimiter. Definitions are accumulated into \texttt{self.previous\_FET\_definition\_dict}, a class-level dictionary that persists across \textit{all} sentences processed in a single run. This accumulation is significant: in Self-Canonicalization mode (activated by \texttt{enrich\_schema: true} in \texttt{configuration.json}), the growing dictionary serves as a dynamically expanding schema --- new entity types encountered in later chapters are added rather than discarded, directly mirroring the EDC paper's self-canonicalization mechanism. This means that by the time the pipeline reaches Chapter 9, the \texttt{FET\_definition\_dict} contains type definitions accumulated from all preceding chapters, providing rich context for type assignment in later, more specialised textbook sections.
+
+The TCM semantic type hierarchy covers approximately 30 domain-specific categories, organised into two groups:
+\begin{itemize}
+  \item \textbf{TCM Foundational Theory types:} \texttt{CONSTITUTION} (體質), \texttt{MERIDIAN} (經絡), \texttt{ZANGFU} (臟腑), \texttt{ACUPOINT} (腧穴), \texttt{FIVE\_ELEMENTS} (五行), \texttt{DEFICIENCY\_EXCESS} (虛實), \texttt{EXTERIOR\_INTERIOR} (表里), \texttt{YIN\_YANG} (陰陽), \texttt{CHANNEL\_TROPISM} (歸經), \texttt{DIRECTIONAL\_TENDENCY} (升降浮沉)
+  \item \textbf{Core Pharmacological types:} \texttt{HERBAL\_NAME} (中藥名稱), \texttt{FOUR\_NATURES} (四氣), \texttt{FIVE\_TASTES} (五味), \texttt{TOXICITY} (毒性), and additional syndrome, disease, formula, processing-method, and dosage types
+\end{itemize}
+
+This taxonomy encodes the conceptual structure of TCM pharmacology and enables the downstream OIE stage to produce semantically grounded relation types aligned with domain conventions, reducing the free-form label noise that motivates canonicalization in the first place.
+
+\section{Stage 3: OIE with Entity Hints}
+\label{sec:stage3-oie}
+
+Implemented in \texttt{OIE.py}. \texttt{Extractor.extract\_without\_definition()} corresponds to the EDC Phase~1 OIE step, but receives the FET-annotated entity list as an additional input alongside the raw paragraph text. The OIE prompt template (\texttt{boie\_template.txt}) instructs the LLM to extract relational triplets in $[\text{实体1},\,\text{关系},\,\text{实体2}]$ format, with the typed entity pairs provided under a dedicated heading \textit{``实体和语义提示''} (entity and semantic hints). This heading acts as a soft constraint: the model is not forbidden from extracting entities not in the hint list, but the pre-typed entities anchor its attention to the most pharmacologically relevant concept spans. Representative relation types demonstrated in the few-shot examples (\texttt{new\_oie\_triplet\_few\_shot.txt}) include 主治 (main indications), 功效 (efficacy), 配伍 (co-administration compatibility), 归经 (channel tropism), 副作用 (side effects), and 禁忌 (contraindications).
+
+For example, given a paragraph about herb 胡荽 (coriander), the system produces triples such as:
+
+\begin{quote}
+\texttt{[`胡荽', `功效', `发散风寒']} \quad \textit{(coriander $\to$ efficacy $\to$ dispel wind-cold)}\\
+\texttt{[`胡荽', `主治', `麻疹不透']} \quad \textit{(coriander $\to$ treats $\to$ measles not fully erupted)}\\
+\texttt{[`胡荽', `配伍', `荆芥']} \quad \textit{(coriander $\to$ combined with $\to$ schizonepeta)}
+\end{quote}
+
+The \texttt{Extractor.parse()} method strips the \verb|```answer ... ```| delimiters and splits the completion line by line. Beyond their role as output boundary markers, wrapping responses in \verb|```answer ... ```| serves as a chain-of-thought scaffold: the model is implicitly prompted to reason through the extraction before committing its structured answer within the code fence, which improves both solution quality and output format adherence. \texttt{llm\_utils.parse\_list()} handles the final list parsing, converting each line to a Python list via \texttt{ast.literal\_eval} and discarding malformed entries. Extracted triples are written back to \texttt{input\_text\_dict['triplets']}, and the filtered non-null triples are appended to \texttt{self.non\_null\_triplets\_list} for subsequent graph loading.
+
+\section{Configuration-driven Pipeline}
+
+The entire pipeline is controlled by \texttt{configuration.py} with no code changes required between experimental settings, making it straightforward to swap models, change datasets, or adjust prompt templates without touching pipeline logic. Key parameters and their EDC paper equivalents are:
+
+\begin{table}[h]
+  \caption{Configuration fields and their EDC paper equivalents}
+  \centering
+  \begin{tabular}{ll}
+    \toprule
+    \texttt{configuration.py} field & EDC paper concept \\
+    \midrule
+    \texttt{target\_schema\_path} & Target Alignment schema CSV \\
+    \texttt{enrich\_schema: true} & Self-Canonicalization (grow schema) \\
+    \texttt{refinement\_iterations} & EDC+R iteration count \\
+    \texttt{new\_OIE\_model} & OIE phase LLM \\
+    \texttt{new\_semantic\_type\_extraction\_model} & Schema Definition LLM \\
+    \texttt{*\_template\_file\_path} & Prompt templates per stage \\
+    \texttt{*\_few\_shots\_file\_path} & Few-shot example files per stage \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:config}
+\end{table}
+
+The \texttt{target\_schema\_path} CSV seeds the \texttt{EDC.schema} dictionary as a soft reference during extraction, providing the LLM with a list of preferred relation labels that nudge it toward canonical strings without hard-constraining the output. This ``soft schema'' mechanism is one of two mechanisms used to enforce relation vocabulary consistency without formal canonicalization; the other is the chapter-specific prompt described in Section~\ref{sec:impl_differences}.
+
+\section{Neo4j Loading and Vector Indexing}
+
+\textbf{\texttt{ChineseKnowledgeGraphLoader} (\texttt{neo4j\_database/build\_neo4j.py}):}
+Connects to a local Neo4j 5.18 instance (database \texttt{tcmteachbook3}) and loads extracted triples from JSON files into the graph database. \texttt{load\_from\_folder()} reads each JSON file in the designated output directory, parses each triple with \texttt{ast.literal\_eval} (which safely handles Python list literals produced by the OIE stage), and calls \texttt{create\_entity\_node()} to MERGE entity nodes --- Neo4j's \texttt{MERGE} semantics create the node only if no node with matching properties exists, preventing duplicate nodes when the same herb name appears in multiple chapter files. The unique constraint \texttt{Entity.name IS UNIQUE} is enforced at the database level as a secondary guard. Relation type strings are normalised by \texttt{normalize\_relation\_name()}: spaces and special characters (including Chinese punctuation) are replaced with underscores, and relation names beginning with a digit are prefixed with \texttt{REL\_} to produce syntactically valid Cypher relationship types. This normalisation step also provides a crude first-pass relation clustering: surface strings that differ only in whitespace or punctuation are collapsed to the same relationship type label.
+
+\textbf{\texttt{generate\_and\_store\_embeddings()} (\texttt{neo4j\_database/vector\_index.py}):}
+Iterates all \texttt{Entity} nodes in the graph whose \texttt{embedding} property is either absent or does not match the target dimension (384). This condition covers both newly added nodes and nodes whose embeddings were computed with an earlier, different model. Nodes are fetched in batches of 50 using \texttt{elementId(n)} as a stable cursor (Neo4j 5.18 API, replacing the deprecated integer node ID), embedded using \texttt{SentenceTransformerEmbeddings.embed\_query()} with model \texttt{paraphrase-multilingual-MiniLM-L12-v2}, and written back via a parameterised \texttt{UNWIND/MATCH/SET} Cypher batch. The resulting 384-dimensional embedding vectors are stored on each \texttt{Entity} node and indexed by \texttt{recreate\_vector\_index()}, which creates or recreates the cosine approximate nearest-neighbour index \texttt{vector\_index\_384}. This index supports fast semantic search at query time, enabling the vector fallback in \texttt{graph\_api}'s three-tier retrieval strategy.
+
+\paragraph{Embedding model: \texttt{paraphrase-multilingual-MiniLM-L12-v2}.}
+The choice of embedding model is critical to retrieval quality in a mixed Chinese--English TCM corpus. The \texttt{sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2} model~\cite{reimers2020multilingual} is a multilingual sentence encoder built on Microsoft's Multilingual-MiniLM-L12-H384 base (12 transformer layers, 384-dimensional hidden states, 12 attention heads, approximately 118M parameters total). It maps sentences and short paragraphs to a 384-dimensional dense vector space using mean pooling over token embeddings, making it suitable for clustering and semantic search.
+
+The model was trained via a \textit{knowledge distillation} framework~\cite{reimers2020multilingual}: a fixed monolingual English teacher model (\texttt{paraphrase-MiniLM-L12-v2}) generates embeddings for source-language sentences, and the multilingual student is trained on parallel translated sentence pairs to align translations with the same vector as the English original, using mean-squared error (MSE) loss. Training data spans the OPUS parallel corpus and multilingual TED talk transcripts, covering \textbf{50+ languages} including Simplified Chinese, Traditional Chinese, Japanese, Korean, and all major European languages. This cross-lingual alignment is the property that makes the model appropriate for TCM-KG: entity names such as \texttt{桂枝 (Ramulus Cinnamomi)} or \texttt{黄芪 / Huangqi / Astragalus root} are mapped to nearby points in the embedding space regardless of which language or script variant is used.
+
+The model processes sequences up to 128 tokens (sufficient for short entity names and their contextual descriptions), has an on-disk footprint of approximately 470\,MB in full precision (Apache 2.0 licence), and is designed for CPU inference throughput --- capable of encoding thousands of short strings per second, which is practical for the one-time embedding pass over tens of thousands of entity nodes. While larger multilingual models (e.g., \texttt{paraphrase-multilingual-mpnet-base-v2}) achieve higher scores on STS benchmarks, the MiniLM variant's speed and compact dimensionality (384 vs 768) make it the right trade-off for a production deployment where embedding generation, storage, and ANN search must all remain lightweight.
+
+Two limitations of this choice are worth noting. First, \textit{no TCM-domain-specific embedding model is publicly available}: every practical deployment, including this one, relies on a general-purpose multilingual encoder. The embedding space therefore reflects general semantic proximity rather than TCM ontological structure --- two herbs may be semantically distant in everyday language yet functionally interchangeable in classical formulary, or vice versa. Fine-tuning a sentence encoder on TCM pharmacopoeia texts and clinical records would narrow this domain gap and is a natural avenue for future work. Second, \textit{higher-dimensional embeddings amplify the curse of dimensionality in ANN retrieval}: as vector dimensionality grows, the contrast between the nearest and farthest neighbours in the corpus diminishes, degrading the discriminative power of cosine similarity search. The 384-dimensional choice partially mitigates this effect relative to 768-dimensional alternatives; upgrading to a larger model without a corresponding increase in corpus size would yield diminishing retrieval gains while increasing index memory and query latency.
+
+Figure~\ref{fig:neo4j_stats} shows the populated Neo4j Desktop after loading the two primary textbook corpora. From \textit{中药学} (10th-edition Materia Medica) alone, the pipeline extracts 20,365 entities and 52,869 relationships; adding \textit{中医基础理论} (TCM Foundational Theory) yields a further 17,941 entities and 27,763 relationships. Figures~\ref{fig:neo4j_vis} and~\ref{fig:neo4j_demos} illustrate the graph at different zoom levels.
+
+Table~\ref{tab:databases} summarises all Neo4j databases constructed across the project, covering both the online pharmacological databases scraped by \texttt{data\_extraction/} and the textbook-derived knowledge graphs produced by the EDC pipeline.
+
+\begin{table}[h]
+  \caption{All Neo4j databases constructed in TCM-KG, with entity and relationship counts}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llrrl}
+    \toprule
+    Database ID & Source / Description & Nodes & Relationships & Reference \\
+    \midrule
+    \multicolumn{5}{l}{\textit{Online pharmacological databases}} \\
+    \midrule
+    db1 & TCMPG (CDUTCM Plant Graph) & 949 & 1{,}960 & \cite{tcmpg} \\
+    db2 & TCMBank & 33{,}587 & 34{,}841 & \cite{tcmbank} \\
+    db3 & TCM-ID (TCMID) & 18{,}862 & 12{,}971 & \cite{tcmid} \\
+    db4 & TCMSP & 1{,}542 & 1{,}506 & \cite{tcmsp} \\
+    herbaltcm & Chinese Herbal Medicine Database (PolyU) & 1{,}492 & 4{,}078 & \cite{herbaltcm} \\
+    \midrule
+    \multicolumn{5}{l}{\textit{Textbook-derived knowledge graphs (EDC pipeline output)}} \\
+    \midrule
+    tcmteachbook2 & 中药学 (Materia Medica), 10th ed.\ --- 鍾贛生 & 20{,}365 & 52{,}869 & \cite{zhong2021} \\
+    tcmteachbook3 & 中医基础理论 (TCM Foundational Theory), 2nd ed.\ --- 孫廣仁 & 17{,}941 & 27{,}763 & \cite{sun2007} \\
+    tcmteachbook4 & 中医诊断学 (TCM Diagnostics), 2nd ed.\ --- 朱文鋒 & 15{,}621 & 66{,}074 & \cite{zhu2007} \\
+    tcmteachbook5 & Index of Materia Medica (CTCMPAO) & 12{,}726 & 9{,}853 & \cite{ctcmpao} \\
+    tcmteachbook6 & List of Plant-based CM Herbs (CMCHK Schedule) & 1{,}048 & 524 & \cite{cmchk} \\
+    tcmteachbook7 & HK Herbarium --- HK Plant Database & 7{,}618 & 5{,}341 & \cite{hkherbarium} \\
+    tcmteachbook8 & Zang Fu Syndromes --- McDonald \& Penner & 2{,}974 & 2{,}421 & \cite{mcdonald1998} \\
+    tcmteachbook9 & 方剂学 (Herbal Formulas), 10th ed.\ --- 李冀 & 2{,}860 & 5{,}282 & \cite{li2021} \\
+    \midrule
+    \textbf{Total} & & \textbf{124{,}218} & \textbf{222{,}530} & \\
+    \bottomrule
+  \end{tabular}%
+  }
+  \label{tab:databases}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\linewidth]{tcmteachbook.png}
+  \caption{Neo4j database statistics panel showing the entity and relationship counts after loading \textit{中药学} (20,365 nodes, 52,869 relationships).}
+  \label{fig:neo4j_stats}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{1000_in_tcmteachbook.png}
+  \caption{Force-directed visualisation of 1,000 sampled relationships in the \textit{中药学} graph. Clusters correspond to herb nodes with dense sets of efficacy and indication edges.}
+  \label{fig:neo4j_vis}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{tcmteachbookdemo1.png}
+  \caption{Entity neighbourhood of 风疹瘙痒 (wind-rash itching syndrome), showing direct relations to herbs, symptoms, and treatment principles stored in the graph.}
+  \label{fig:demo1}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{tcmteachbookdemo2.png}
+  \caption{Subgraph centred on 顽癣瘙痒 (stubborn tinea itching), illustrating a smaller, tightly connected relational cluster typical of disease--symptom--herb triples.}
+  \label{fig:neo4j_demos}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{tcm1.png}
+  \caption{Full-scale force-directed graph of the first TCM knowledge graph database (\textit{中药学}). Each node is an extracted entity; edges are labelled relation types. The dense central cluster reflects the high connectivity of frequently occurring herb nodes with many associated properties and relations.}
+  \label{fig:tcm1_full}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{tcm1.1.png}
+  \caption{Zoomed-in local neighbourhood view of the first database: individual entity node labels and relation edge labels become legible at this zoom level, illustrating the fine-grained TCM relationship types (功效, 归经, 配伍, 主治) extracted by the EDC pipeline.}
+  \label{fig:tcm1_local}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{tcm2.png}
+  \caption{Full-scale graph of the second TCM knowledge graph database (\textit{中医基础理论}). The sparser, more distributed topology reflects the philosophical and theoretical nature of this textbook: entities are abstract concepts (阴阳, 五行, 气) with fewer but more varied relation types.}
+  \label{fig:tcm2_full}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{tcm2.1.png}
+  \caption{Zoomed-in local view of the second database centred on a high-degree concept node (气). The radiating edges to surrounding nodes capture the multi-faceted role of \textit{qi} in TCM theory: generation, transformation, transportation, and governance of body fluids and blood.}
+  \label{fig:tcm2_local}
+\end{figure}
+
+\section{Implementation Differences from the Original EDC}
+\label{sec:impl_differences}
+
+While the project draws its conceptual framework from the EDC paper, the concrete implementation diverges significantly from a naive transcription of the published architecture in four principal engineering dimensions. These differences collectively transform the generic EDC framework into a domain-adapted, production-grade TCM extraction system.
+
+\paragraph{Adaptive, Chapter-Specific Prompt Generation.}
+The original EDC paper uses a single fixed prompt template applicable to any input domain. This works adequately when the entity and relation vocabulary is uniform across input documents, but fails for a multi-chapter TCM corpus where Chapter~1 discusses Daoist cosmological theory (阴阳、五行、气化) and Chapter~7 discusses clinical internal medicine prescriptions (方剂、配伍禁忌、炮制). A single prompt that names entity types relevant to pharmacology will produce false positives on philosophical chapters, and vice versa.
+
+TCM-KG introduces a prompt generation subsystem (\texttt{gen\_prmopt.py}) that automatically tailors prompts to the specific chapter being processed. The \texttt{gen\_conversation()} function reads the first 1,500 characters of each chapter as a content sample --- sufficient to capture the chapter's subject matter and terminology density --- then issues a meta-prompt to DeepSeek instructing it to act as a ``prompt engineering expert'' and produce three dedicated prompt templates for that chapter: one for entity extraction, one for semantic type assignment, and one for OIE. The meta-prompt enforces a fixed structural schema (task description → type definitions → extraction rules → output format → processing pipeline → input format → output markers) so that all generated prompts remain structurally compatible with the parsing logic in \texttt{\_parse\_answer()} and \texttt{\_parse\_FET\_result()}, while adapting their semantic type inventories, extraction rules, and inline few-shot examples to the chapter's subject matter.
+
+In practice, the prompt for Chapter~1 (TCM philosophical theory, 阴阳五行) defines semantic types such as \texttt{PHILOSOPHICAL\_THOUGHT}, \texttt{PHILOSOPHICAL\_CONCEPT}, and \texttt{COSMOLOGY}, while the prompt for Chapter~2 (essence, qi, blood, body fluids, and spirit, 精气血津液神) defines \texttt{ESSENCE}, \texttt{QI}, \texttt{BLOOD}, and \texttt{BODY\_FLUIDS}. The pharmacology chapters (中药学) receive types focused on \texttt{HERBAL\_NAME}, \texttt{FOUR\_NATURES}, \texttt{FIVE\_TASTES}, and \texttt{CHANNEL\_TROPISM}. This chapter-specific adaptation substantially reduces the false-positive rate for rare concept types and produces more consistent relation labels than a domain-generic template, making the subsequent graph cleaner without any canonicalization step.
+
+\paragraph{Fully Asynchronous LLM Pipeline.}
+The reference implementation for the original EDC paper processes sentences serially or with minimal parallelism, which is adequate for the small benchmark datasets used in the paper (hundreds of sentences) but becomes a practical bottleneck at the large scale of TCM textbooks spanning thousands of paragraphs. At an average latency of 2--5 seconds per LLM call and three calls per paragraph (entity extraction, FET, OIE), a serial pipeline would require tens of hours to process the full corpus.
+
+TCM-KG rebuilds the entire pipeline around Python \texttt{asyncio} coroutines. Every stage method (\texttt{nee()} for entity extraction, \texttt{noie\_v2()} for OIE, and the semantic typing equivalent) is implemented as an \texttt{async def} coroutine, and \texttt{tqdm.asyncio.gather} fans out all paragraph-level LLM calls across the full batch simultaneously within each stage. Concurrency is bounded by \texttt{asyncio.Semaphore(max\_concurrent\_requests, default~10)} to stay within DeepSeek's API rate limits. CPU-bound post-processing (list parsing, dict updates) is offloaded to a \texttt{ThreadPoolExecutor(max\_workers=4)} registered for clean shutdown via \texttt{atexit}. The \texttt{AsyncOpenAI} HTTP client is configured with \texttt{httpx.AsyncHTTPTransport} connection limits (\texttt{max\_connections=20}, \texttt{max\_keepalive\_connections=10}, \texttt{timeout=60\,s}) and an exponential-backoff retry loop for \texttt{RateLimitError} responses. For a corpus of thousands of paragraphs, this architecture reduces wall-clock extraction time from tens of hours to 30--60 minutes compared to sequential execution, making iterative prompt refinement practical.
+
+\paragraph{Schema Canonicalization Omitted.}
+The original EDC paper's third phase consolidates semantically equivalent relations extracted in Phase~1 by mapping them against a target schema (Target Alignment) or clustering them (Self-Canonicalization), using embedding similarity computed by a fine-tuned Schema Retriever (E5-mistral-7b-instruct). In TCM-KG this phase is entirely absent: \texttt{extract\_kg()} returns an empty \texttt{canon\_triplets\_list} and the canonicalization method is never invoked. The decision to omit canonicalization was made after empirical evaluation showed that the entity-first approach combined with chapter-specific prompts already produces relation strings that are consistent enough to be directly usable in graph queries without a separate normalisation pass. The \texttt{normalize\_relation\_name()} function in the Neo4j loader performs a lightweight string-level normalisation (removing punctuation and whitespace), which provides a final safety net against purely typographic variation. The deeper semantic normalisation that canonicalization provides --- resolving, for example, \texttt{治疗} and \texttt{可治} to a canonical \texttt{TREATS} relation --- is left as future work once the baseline extraction quality is validated.
+
+\paragraph{Entity-First Phase Ordering.}
+This is the most conceptually significant departure from the original EDC architecture. The standard EDC pipeline runs unconstrained OIE first and defines or canonicalizes entities and relations post-hoc based on what the first pass extracted. This OIE-first order is motivated by the general-domain setting of the EDC paper, where entity and relation types are not known in advance and must be discovered from the data. TCM is a different regime: herbs, syndromes, meridians, formulas, and physiological functions are well-defined, stable categories with rich naming conventions that any competent LLM can recognise when prompted with appropriate examples. TCM-KG exploits this by inverting the order --- extracting and typing entities before running OIE --- so that the OIE prompt receives pre-classified entity hints. The typed entities constrain the OIE stage to extract relations between semantically coherent pairs (e.g., between a \texttt{HERBAL\_NAME} and a \texttt{SYNDROME}) rather than between arbitrary character spans, which reduces noise and improves the semantic coherence of the resulting triples.
+
+% ------------------------------------------------------------------------

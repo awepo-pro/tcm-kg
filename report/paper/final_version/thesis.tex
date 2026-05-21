@@ -1,0 +1,122 @@
+%input macros (i.e. write your own macros file called MacroFile1.tex)
+%\include{Macros/MacroFile1}
+
+\documentclass[oneside,12pt]{Classes/CUEDthesisPSnPDF}
+
+% ------------------------------------------------------------------
+% XeLaTeX + CJK setup (TCM-KG content is bilingual Chinese/English)
+% ------------------------------------------------------------------
+\usepackage{xeCJK}
+\setCJKmainfont{Noto Sans CJK SC}
+\setCJKmonofont{Noto Sans CJK SC}
+
+% ------------------------------------------------------------------
+% Additional packages used by the TCM-KG content
+% ------------------------------------------------------------------
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{listings}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{subcaption}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows.meta,positioning,calc,backgrounds}
+
+\lstset{
+  basicstyle=\small\ttfamily,
+  breaklines=true,
+  frame=single,
+  columns=fixed,
+  keepspaces=true,
+  extendedchars=true,
+}
+
+% ------------------------------------------------------------------
+% PDF metadata
+% ------------------------------------------------------------------
+\ifpdf
+    \pdfinfo { /Title  (TCM-KG: Knowledge Graph-Augmented LLM for Traditional Chinese Medicine)
+               /Creator (TeX)
+               /Producer (XeTeX)
+               /Author (PO HIU LAM)
+               /CreationDate (D:20260101000000)
+               /Subject (BSc Final Year Project Report --- University of Macau)
+               /Keywords (TCM, Knowledge Graph, LLM, RAG, Neo4j, EDC)}
+    \pdfcatalog { /PageMode (/UseOutlines)
+                  /OpenAction (fitbh)  }
+\fi
+
+% ------------------------------------------------------------------
+% Title page metadata (UM template)
+% ------------------------------------------------------------------
+\title{TCM-KG: Knowledge Graph-Augmented LLM\\for Traditional Chinese Medicine}
+\author{PO HIU LAM}
+\collegeordept{Department of Computer and Information Science}
+\university{University of Macau}
+\studentnumber{DC22762}
+\supervisor{Prof.\ Derek Fai WONG}
+\crest{\includegraphics[width=70mm]{UnivShield}}
+\degree{Bachelor of Science in Computer Science}
+\degreedate{2026}
+
+% turn off overfull/underfull hbox warnings
+\hbadness=10000
+\hfuzz=50pt
+
+% Allow LaTeX more room to break difficult lines (long monospace identifiers,
+% Chinese-English mixed runs). Without this, unbreakable \texttt{} strings
+% overflow the right margin.
+\emergencystretch=4em
+\sloppy
+
+\usepackage{StyleFiles/watermark}
+
+% Comment out the next line for single spacing
+\onehalfspacing
+
+\begin{document}
+
+%\watermark{DRAFT COPY ONLY}
+
+\maketitle
+
+%set the number of sectioning levels that get number and appear in the contents
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+\frontmatter
+\pagenumbering{roman}
+\include{Declaration/declaration}
+\include{Dedication/dedication}
+\include{Acknowledgement/acknowledgement}
+\include{Abstract/abstract}
+
+\tableofcontents
+\listoffigures
+\listoftables
+
+\mainmatter
+\include{Introduction/introduction}
+\include{Chapter1/chapter1}
+\include{Chapter2/chapter2}
+\include{Chapter3/chapter3}
+\include{Chapter4/chapter4}
+\include{Chapter5/chapter5}
+\include{Chapter6/chapter6}
+\include{Chapter7/chapter7}
+\include{Conclusions/conclusions}
+\include{UseOfAI/useofai}
+
+\backmatter
+\appendix
+\include{Appendix1/appendix1}
+
+\bibliographystyle{plainnat}
+\renewcommand{\bibname}{References}
+\bibliography{References/references}
+
+\end{document}

@@ -1,0 +1,40 @@
+\chapter{Deployment and Execution}
+\label{ch:deployment}
+
+\section{Offline Pipeline Setup}
+
+Each subproject uses \texttt{uv} for fast, reproducible environment management (PEP~517 compliant, resolves dependencies from \texttt{pyproject.toml} without a \texttt{requirements.txt}). A Neo4j 5.18 instance must be running locally on \texttt{neo4j://localhost:7687} with the \texttt{tcmteachbook3} database created. The \texttt{clean\_data/} and \texttt{edc\_kg/} modules require Python 3.12+; the \texttt{data\_extraction/} module is compatible with Python 3.10+.
+
+\begin{lstlisting}[language=bash]
+# 1. Preprocess raw text
+cd clean_data && uv sync
+python clean_raw_data.py      # Stage 1: OCR correction -> Markdown
+python md_to_json.py          # Stage 2: Markdown -> JSONL hierarchy
+python parse_sentence.py      # Stage 3: segment into self-contained sentences
+
+# 2. Build Knowledge Graph
+cd ../edc_kg && uv sync
+# Edit configuration.json to point at desired JSONL dataset
+python run.py                           # EDC extraction: NER -> FET -> OIE
+python build_neo4j.py                   # Load triples into Neo4j
+python neo4j_database/vector_index.py  # Generate + store 384-dim embeddings
+\end{lstlisting}
+
+\section{Web Application Deployment}
+
+The web application is deployed via Docker Compose. The \texttt{.env} file at the project root must supply \texttt{DEEPSEEK\_API\_KEY}. The KG dump files (\texttt{tcmteachbook2.json}, \texttt{tcmteachbook3.json}) must be downloaded into \texttt{load\_tcm/dump/} before the first launch, as the \texttt{load\_tcm} service imports them into Neo4j on startup.
+
+\begin{lstlisting}[language=bash]
+cd web
+# Place KG dump files in load_tcm/dump/
+# Set DEEPSEEK_API_KEY in .env
+sudo docker compose up
+\end{lstlisting}
+
+On first start, \texttt{load\_tcm/} reads the KG dump JSON and bulk-loads it into the Neo4j container. The \texttt{web\_api} service creates the MySQL schema automatically via \texttt{db.create\_all()} on startup. The Cloudflare Tunnel service (\texttt{cloudflared}) reads \texttt{.cloudflared/config.yml} and establishes an outbound tunnel to Cloudflare's edge network, making the application publicly accessible at \texttt{tcm2.anton.solutions} without additional networking configuration. In development, \texttt{docker-compose.override.yml} mounts source directories into the containers for live-reload without rebuilding images.
+
+\section{Configuration}
+
+The KG pipeline is driven by \texttt{edc\_kg/configuration.json}, which controls model selection (which LLM backend and model name for each stage), input/output file paths, prompt template locations, few-shot example paths, and the \texttt{refinement\_iterations} count. The web services read runtime parameters from environment variables: \texttt{NEO4J\_URI} and \texttt{NEO4J\_PASSWORD} for the graph database, \texttt{DEEPSEEK\_API\_KEY} for LLM inference, \texttt{GRAPH\_API\_URL} for the internal service URL (allowing \texttt{web\_api} to call \texttt{graph\_api} by service name within Docker Compose), and \texttt{DB\_HOST} / \texttt{DB\_PASSWORD} for MySQL. This environment-variable-driven configuration pattern allows the same Docker images to be deployed in different environments (local development, staging, production) by changing only the \texttt{.env} file.
+
+% ------------------------------------------------------------------------

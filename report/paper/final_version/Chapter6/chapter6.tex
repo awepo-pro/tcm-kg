@@ -1,0 +1,48 @@
+\chapter{Comparison with Related Work}
+\label{ch:relatedwork}
+
+The TCM-KG project sits at the intersection of knowledge graph construction and domain-specific LLM augmentation --- a space that has attracted substantial research attention in recent years, particularly as LLMs have made large-scale automatic KG population practically feasible for the first time. This chapter positions TCM-KG relative to the most closely related published systems, examining both TCM-focused LLM systems that lack explicit knowledge graphs and TCM knowledge graph systems that lack the full end-to-end pipeline of TCM-KG.
+
+\section{TCM-Focused LLM Systems}
+
+\textbf{ShenNong-TCM-LLM}~\cite{shennong2023} fine-tunes a LLaMA-7B model with LoRA (rank=16) on over 110,000 TCM instruction-following examples generated via an entity-centric self-instruct method using ChatGPT. The resulting model specialises in diagnostic questioning, herb recommendations, and patient-facing medical advice, demonstrating that parameter-efficient fine-tuning on domain-specific instruction data can meaningfully improve a general-purpose LLM's TCM competence. However, because ShenNong-TCM encodes knowledge implicitly in neural weights rather than in an explicit, inspectable structure, it cannot be updated incrementally as new textbooks become available, and its reasoning cannot be traced back to specific source documents or triplets --- a significant limitation for medical applications where provenance matters. TCM-KG takes the complementary approach: rather than fine-tuning a model, it constructs an external knowledge graph and retrieves from it at query time, keeping the knowledge source auditable, updateable, and decoupled from the language model.
+
+\textbf{ShennongAlpha}~\cite{shennongalpha2025}, published in \textit{Nature Cell Discovery} (2025), is an AI-driven platform for natural medicinal materials research that combines a custom knowledge base, a scientific literature search engine, and an LLM to support collaborative discovery of herbal compound interactions and therapeutic mechanisms. Its scope extends well beyond classical TCM to phytochemistry, pharmacogenomics, and systems biology. Unlike TCM-KG, whose knowledge source is authoritative university-level clinical textbooks, ShennongAlpha integrates modern pharmacological literature and experimental data from scientific databases, targeting research scientists seeking to understand molecular mechanisms rather than clinical TCM practitioners applying classical theory.
+
+\textbf{HuaTuo / HuatuoGPT} fine-tunes LLaMA on a curated set of TCM QA datasets and retrieves context from CMeKG (described below) at inference time. The HuaTuo project's central finding --- that combining supervised fine-tuning with structured KG retrieval improves factual accuracy over pure fine-tuning alone --- provides important indirect empirical support for TCM-KG's hybrid retrieval design. TCM-KG extends this concept by constructing its own domain-specific graph from primary authoritative sources rather than relying on a pre-existing general medical KG, and by using a fully automated, LLM-driven construction pipeline rather than the manual annotation that underpins CMeKG.
+
+\textbf{TCMChat}~\cite{tcmchat2024} fine-tunes Baichuan2-7B-Chat on a large-scale curated TCM corpus covering six heterogeneous task types: knowledge base QA, multiple-choice questions, reading comprehension, entity extraction, medical case diagnosis, and herb/formula recommendation. Its dedicated pre-training on TCM text gives it stronger domain language fluency than general-purpose LLMs on these structured tasks. However, TCMChat lacks an explicit graph retrieval mechanism: knowledge is encoded parametrically, making it susceptible to hallucination on pharmacological details and difficult to update as new clinical evidence emerges.
+
+\section{TCM Knowledge Graph Systems}
+
+\textbf{CMeKG} (Chinese Medical Knowledge Graph) is the most comprehensive existing Chinese medical KG, containing over 200,000 medical entities and more than 1,000,000 conceptual relationship examples and attribute triples, covering 6,310 diseases and 19,853 drug entries across western medicine, Chinese patent medicine, and herbal medicine. CMeKG was constructed through a hybrid approach: expert manual annotation of 106 high-incidence diseases combined with automatic extraction from a multi-source corpus, achieving named entity recognition consistency of 87.3\% and relation consistency of 82.9\%. Its scale substantially exceeds TCM-KG's current graph, but its construction required significant expert annotation labour that the TCM-KG project aims to eliminate through LLM-driven extraction. TCM-KG's chapter-specific prompt approach is a step toward the quality of manually curated KGs at the cost efficiency of automatic extraction.
+
+\textbf{OpenTCM}~\cite{opentcm2025} (arXiv:2504.20118, 2025) is the closest architectural relative of TCM-KG. OpenTCM constructs a TCM knowledge graph from 68 books totalling 3.7 million characters using LLM-based Named Entity Recognition with few-shot prompting, producing a graph with 48,000+ entities and 152,000+ interrelationships (3,700+ ingredients, 14,000+ diseases, 17,000+ symptoms and treatments). It deploys a GraphRAG pipeline using DeepSeek and Kimi as reasoning LLMs. The principal architectural differences from TCM-KG are: (1) OpenTCM uses a flat NER→triple extraction pipeline without the entity-first FET typing stage that TCM-KG introduces; (2) OpenTCM does not adapt prompts per chapter, using a domain-generic template throughout; and (3) TCM-KG includes a fully deployed, production web application with user authentication, conversation persistence, safety gating, and streaming responses --- capabilities that OpenTCM does not describe. The graph scales reflect different input corpus sizes: OpenTCM's 48,000-entity graph comes from 68 books (3.7M characters), while TCM-KG currently targets nine core textbooks with the intention of expanding.
+
+\textbf{TCMID}~\cite{tcmid} is not a semantic knowledge graph but a pharmacological relational database linking 47,000 prescriptions, 8,159 herbs, and 25,210 compounds to molecular targets and disease associations via text mining from books and scientific journals. TCMID's compound-level molecular data (ADMET properties, PubChem CIDs, DrugBank IDs) is qualitatively different from the clinical relational knowledge in TCM-KG. TCM-KG uses TCMID as a structured herb dictionary source (Section~\ref{sec:dataextraction}) rather than competing with it; the two systems are complementary at different levels of pharmacological abstraction.
+
+\section{Summary Comparison}
+
+\begin{table}[h]
+  \caption{Summary comparison of TCM-KG with related systems}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llllll}
+    \toprule
+    System & KG Construction & Entities & Knowledge Source & Retrieval & Deployed \\
+    \midrule
+    \textbf{TCM-KG} (this work) & LLM, entity-first EDC & $\sim$thousands & University textbooks + 5 DBs & Graph + FAISS & Yes \\
+    OpenTCM~\cite{opentcm2025} & LLM NER, flat & 48,000+ & 68 books, 3.7M chars & GraphRAG & Not described \\
+    CMeKG & Manual + auto & 200,000+ & Multi-source medical & KG lookup & Yes \\
+    ShenNong-TCM~\cite{shennong2023} & None (fine-tuning) & --- & 110K instruction pairs & None (weights) & Yes \\
+    HuaTuo & Uses CMeKG & CMeKG & CMeKG + QA pairs & KG retrieval & Yes \\
+    TCMChat~\cite{tcmchat2024} & None (fine-tuning) & --- & 6-domain TCM corpus & None (weights) & Yes \\
+    \bottomrule
+  \end{tabular}%
+  }
+  \label{tab:comparison}
+\end{table}
+
+TCM-KG occupies a distinctive position in this landscape: it pursues explicit, LLM-driven KG construction from primary authoritative textbooks (like OpenTCM and CMeKG) while simultaneously deploying a production-grade web application with hybrid retrieval, safety gating, authentication, conversation persistence, and streaming responses (unlike most research systems). Its primary limitation relative to CMeKG is graph scale; relative to OpenTCM, it offers a richer extraction pipeline with entity-first typing and chapter-specific prompts, plus an end-to-end deployed demonstration system.
+
+% ------------------------------------------------------------------------

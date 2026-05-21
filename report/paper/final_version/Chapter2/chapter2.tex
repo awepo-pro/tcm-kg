@@ -1,0 +1,139 @@
+\chapter{Data Extraction and Preprocessing}
+\label{ch:preprocessing}
+\ifpdf
+    \graphicspath{{Chapter2/Chapter2Figs/PNG/}{Chapter2/Chapter2Figs/PDF/}{Chapter2/Chapter2Figs/}}
+\else
+    \graphicspath{{Chapter2/Chapter2Figs/EPS/}{Chapter2/Chapter2Figs/}}
+\fi
+
+\section{Corpus Assembly (\texttt{data\_extraction})}
+\label{sec:dataextraction}
+
+\textbf{Purpose:} Aggregates a bilingual TCM herb dictionary and raw text corpora from multiple complementary sources, producing the reference artefacts and raw text inputs that feed all downstream stages.
+
+The module assembles two categories of TCM data: structured herb records from online pharmacological databases and unstructured text from authoritative TCM textbooks.
+
+\paragraph{Online database crawlers.}
+Five specialised web crawlers scrape complementary herb databases, each contributing different facets of TCM pharmacological knowledge:
+\begin{itemize}
+  \item \texttt{tcmid\_crawler/} --- TCMID (Traditional Chinese Medicine Integrated Database)\footnote{\url{https://bidd.group/TCMID/}}: the most comprehensive cross-linked TCM database, containing 47,000+ prescriptions, 8,159 herbs, and 25,210 compounds. TCMID links each herb entry to external molecular databases including DrugBank, OMIM, and PubChem, enabling compound-level pharmacological queries. Scraping TCMID provides structured herb--compound associations and canonical Chinese name forms.
+  \item \texttt{tcmsp\_crawler/} --- TCMSP (Traditional Chinese Medicine Systems Pharmacology Database)\footnote{\url{https://tcmsp-e.com/browse.php?qc=herbs}}: a pharmacokinetics-oriented resource providing ADMET (Absorption, Distribution, Metabolism, Excretion, Toxicity) property data and molecular target information for TCM constituents. Particularly valuable for mapping herb names to Pinyin and English pharmacological names.
+  \item \texttt{ndmctsgh\_crawler/} --- HK Plant Database\footnote{\url{https://www.herbarium.gov.hk/en/hk-plant-database/}} (Hong Kong Herbarium): records more than 3,300 plants of Hong Kong including native and exotic species, based primarily on specimen records of the Hong Kong Herbarium. Provides plant taxonomy, identification, and flora conservation data.
+  \item \texttt{herbaltcm\_crawler/} --- Chinese Herbal Medicine Database\footnote{\url{https://herbaltcm.sn.polyu.edu.hk/}} (Hong Kong Polytechnic University): contains information on more than 400 types of commonly used Chinese medicinal herbs in Hong Kong, providing pictures and an overview of source, basic nature, action, usage, and safety, with literature-backed evidence for reported effects.
+  \item \texttt{USdragon\_crawler/} --- American Dragon\footnote{\url{https://www.americandragon.com/index.htm}}: an English-language TCM clinical reference based on \textit{Zang Fu Syndromes: Differential Diagnosis and Treatment}~\cite{mcdonald1998}, supplying herb--syndrome cross-references and English nomenclature for Zang Fu patterns.
+\end{itemize}
+
+The \texttt{main.py} entry point discovers all crawler \texttt{output/} directories automatically using a glob scan, normalises column names across heterogeneous schemas (tolerating fields such as \texttt{herb\_cn\_name}, \texttt{Name-Chinese}, and \texttt{chinese\_name} as equivalents), deduplicates records by canonical Chinese name, and writes \texttt{herb\_dictionary.csv} and \texttt{herb\_dictionary.json}. The \texttt{opencc} library converts Traditional Chinese characters to Simplified Chinese throughout, ensuring name-matching consistency across sources that use different script conventions. The resulting \texttt{herb\_dictionary.json} ($\approx$1.3\,MB) and \texttt{herb\_dictionary.csv} ($\approx$731\,KB) serve as the bilingual herb reference for the entire project and are the natural foundation for future entity-matching and deduplication work.
+
+\paragraph{Textbook corpus.}
+The \texttt{KG\_data/data/} directory contains TCM textbooks in PDF form, used as the primary source of free-text knowledge for graph extraction. However, not all of them are extracted; Extracted corpura include:
+
+\begin{table}[h]
+  \caption{TCM textbook corpus used for knowledge graph construction}
+  \centering
+  \begin{tabularx}{\textwidth}{l l X}
+    \toprule
+    Textbook (version) & Subject & Notes \\
+    \midrule
+    中医基础理论 (04) & TCM Foundational Theory & Yin Huihe 5th-edition university textbook \\
+    中药学 (10) & Materia Medica / Herbal Medicine & 10th-edition national planning textbook \\
+    中医诊断学 (05) & TCM Diagnostics & Standard curriculum text \\
+    方剂学 (10) & Herbal Formulas / Prescriptions & 10th-edition national planning textbook \\
+    \bottomrule
+  \end{tabularx}
+  \label{tab:corpus}
+\end{table}
+
+The corpus deliberately spans both foundational theory (阴阳五行、藏象、经络) and applied pharmacology (方剂配伍、中药性味归经), providing the conceptual breadth required to populate a semantically rich TCM knowledge graph. A practical challenge encountered with this corpus is that the PDF files were produced through OCR scanning of physical textbooks, yielding text with frequent character substitution errors, malformed punctuation, dropped characters in table cells, and garbled classical formula names --- the central motivation for the LLM-assisted cleaning pipeline described in Section~\ref{sec:cleandata}.
+
+\section{LLM-Assisted Text Preprocessing (\texttt{clean\_data})}
+\label{sec:cleandata}
+
+\textbf{Purpose:} Transforms raw, unstructured TCM textbook text into clean, structured, NLP-ready paragraphs in JSONL format, correcting OCR artefacts and producing sentence-level units suitable for concurrent LLM-based knowledge extraction.
+
+The need for this pipeline arises directly from the quality of the source PDFs. OCR scanning of printed Chinese texts introduces errors that are qualitatively different from English OCR noise: character confusion (e.g., 己/已/巳, 戊/戌/戍), dropped radicals that change character meaning, and incorrect Pinyin tone marks. Furthermore, Chinese academic texts use dense typographic conventions --- vertical lists, multi-column tables, footnotes interleaved with body text --- that OCR flattens into undifferentiated character streams. Raw OCR output is therefore unsuitable for knowledge extraction without preprocessing. The LLM-assisted pipeline exploits the fact that DeepSeek V3.2 has strong Chinese-language priors: given garbled text, it can reconstruct the most likely intended content by leveraging its understanding of TCM terminology and classical Chinese prose conventions.
+
+The pipeline has three stages coordinated by \texttt{clean\_raw\_data.py} and \texttt{parse\_sentence.py}:
+
+\paragraph{Stage 1 --- Raw text cleaning (\texttt{clean\_raw\_data.py}).}
+Each source text file is batched at 1,500 characters per batch by the \texttt{DataLoader} class. The 1,500-character limit is chosen to keep each batch well within the LLM's effective attention window while providing enough surrounding context for the model to resolve ambiguities that depend on nearby sentences. Each batch is sent to DeepSeek V3.2 (or alternatively a GPT model, configurable) with the \texttt{DATA\_PREPROCESS\_ROLE} system prompt loaded from \texttt{prompt/clean\_raw\_data.txt}. This prompt instructs the model to: reformat archaic or poorly-formatted text into clean Modern Chinese; repair character substitution errors using medical domain knowledge; restore paragraph structure by re-inserting appropriate line breaks; and preserve all medical content without paraphrasing or summarising. Batches are dispatched asynchronously so that network latency does not serialise the pipeline. Outputs are written as Markdown to \texttt{clean\_md\_datasets/<book>/iter0/}, with Markdown headings inferred from typographic cues such as bold-faced chapter titles and numbered section headers.
+
+The following excerpt from \textit{中医诊断学} illustrates the transformation performed by Stage~1.
+OCR errors are \textcolor{red}{highlighted in red} in Listing~\ref{lst:ocr-raw}; their corrections are \textcolor{green!60!black}{highlighted in green} in Listing~\ref{lst:ocr-clean}.
+Notable artefacts include: a spurious sentence break \textcolor{red}{西晋。王叔和} (should be joined), garbled brackets \textcolor{red}{郊〈天花)} for \textcolor{green!60!black}{（天花）}, a mid-text page-break header \textcolor{red}{PAGE~28}, wrong separator \textcolor{red}{隋。} for \textcolor{green!60!black}{隋·}, mismatched bracket in \textcolor{red}{《诸病源候论)}, and character transposition \textcolor{red}{人金书} for \textcolor{green!60!black}{全书}.
+
+\begin{lstlisting}[caption={Raw OCR text --- errors in red (excerpt from \textit{中医诊断学})},label=lst:ocr-raw,escapeinside={(*@}{@*)}]
+晋唐时期的医家，太多把诊断与治疗结合起来进行研究。但亦有把诊断作为专门学科进
+行研究者，其突出代表为西晋(*@\textcolor{red}{。}@*)王叔和所著《脉经》，该书集西晋以前脉学之大成，分述三
+部九候、才口、二十四脉等脉法，为我国现存最早的脉学专著，该书被后世翻译成多种文
+字，流传到朝鲜、日本、欧洲等地。晋代的有关医籍中，对于传染病、内外妇儿各科疾病的
+诊断已有比较翔实、具体的记载，如葛洪《肘后备急方》对天行发班(*@\textcolor{red}{郊〈天花)}@*) 、麻风等传
+染病，基本上能从发病特点和临床证状上作出诊断。《肘后备急方》还记载有"初唯觉四县
+(*@\textcolor{red}{PAGE 28}@*)
+(*@\textcolor{red}{--------------------}@*)
+沉沉不快，须奥见眼中黄，靳至面黄及举身皆黄，急令溺白纸，纸即如黄柏染者，此热毒人
+内."这是对黄冶病人作实验观察的早期记载。
+(*@\textcolor{red}{隋。}@*)梨元方等编撰的(*@\textcolor{red}{《诸病源候论)}@*)，可说是我国第一部论述病源与病候诊断的专著。
+(*@\textcolor{red}{人金书}@*)共分 67 门，列出各种疾病的病候 1739 候，以内科疾病论述为多，其他各科病症也有详
+细记载，如外科仅金创病候就有 27 种，眼科病候有 38 种，妇科病候有 140 多种，内容丰
+富，诊断明确，同时对一些传染病、寄生虫病、妇科病、儿科病等的诊断，更有不少精辟的
+论述。
+\end{lstlisting}
+
+\begin{lstlisting}[caption={After Stage~1 LLM cleaning --- corrections in green (excerpt from \textit{中医诊断学})},label=lst:ocr-clean,escapeinside={(*@}{@*)}]
+晋唐时期的医家，太多把诊断与治疗结合起来进行研究。但亦有把诊断作为专门学科
+进行研究者，其突出代表为西晋王叔和所著《脉经》，该书集西晋以前脉学之大成，分述
+三部九候、才口、二十四脉等脉法，为我国现存最早的脉学专著，该书被后世翻译成多种
+文字，流传到朝鲜、日本、欧洲等地。晋代的有关医籍中，对于传染病、内外妇儿各科疾
+病的诊断已有比较翔实、具体的记载，如葛洪《肘后备急方》对天行发班郊(*@\textcolor{green!60!black}{（天花）}@*)、麻
+风等传染病，基本上能从发病特点和临床证状上作出诊断。《肘后备急方》还记载有"初
+唯觉四县沉沉不快，须奥见眼中黄，靳至面黄及举身皆黄，急令溺白纸，纸即如黄柏染
+者，此热毒人内。"这是对黄冶病人作实验观察的早期记载。
+
+(*@\textcolor{green!60!black}{隋·}@*)梨元方等编撰的(*@\textcolor{green!60!black}{《诸病源候论》}@*)，可说是我国第一部论述病源与病候诊断的专著。
+(*@\textcolor{green!60!black}{全书}@*)共分67门，列出各种疾病的病候1739候，以内科疾病论述为多，其他各科病症也有
+详细记载，如外科仅金创病候就有27种，眼科病候有38种，妇科病候有140多种，内容
+丰富，诊断明确，同时对一些传染病、寄生虫病、妇科病、儿科病等的诊断，更有不少精
+辟的论述。
+\end{lstlisting}
+
+\paragraph{Stage 2 --- Markdown to JSON (\texttt{md\_to\_json.py}).}
+Cleaned Markdown files are parsed into a nested JSON tree based on heading hierarchy. The parser traverses the Markdown heading levels (H1 through H4) and constructs a recursive chapter--section--subsection structure, with leaf nodes containing the cleaned prose paragraphs. This produces \texttt{Output/<book>/chapter\_N.jsonl} artefacts where each line is a JSON object representing one article segment. Preserving the heading hierarchy at this stage is important for the meta-prompt generation system in \texttt{edc\_kg2/gen\_prmopt.py}, which reads the chapter title to infer the appropriate semantic type vocabulary.
+
+\paragraph{Stage 3 --- Sentence parsing (\texttt{parse\_sentence.py}).}
+JSON articles are passed through \texttt{parse\_into\_sentence()}, which prompts the model to rewrite each passage (capped at 200 characters per paragraph) as flowing prose without Markdown syntax, substituting pronouns with explicit subjects. The 200-character cap ensures that each resulting paragraph is short enough to serve as an independent extraction unit without requiring the KG extractor to handle long-range coreferences. The \texttt{\_parse\_answer()} helper strips the \verb|```answer ... ```| delimiters the model wraps its output in. Final output is a JSONL file where each line is a fully self-contained, subject-explicit article segment ready for the EDC extraction pipeline. A critical property of this stage is that the corpus is sliced into sentences: because each JSONL entry is independently self-contained, the extraction pipeline can process all entries of the corpus concurrently without any inter-sentence context dependencies, enabling the full asyncio parallelism described in Chapter~\ref{ch:kgconstruction}.
+
+\paragraph{Key design choice.}
+Running two separate LLM passes --- a cleaning pass (Stage~1) followed by a sentence-reparsing pass (Stage~3) --- rather than one combined pass is a deliberate trade-off. A single combined prompt would require simultaneously repairing OCR errors, restructuring the Markdown, and re-segmenting into sentences, which risks degrading quality on all three tasks due to conflicting optimisation objectives. Splitting the passes reduces context length per call, allows iterative quality inspection at each stage, and makes it straightforward to re-run individual stages when prompt parameters are updated. The archived \texttt{iter0} and \texttt{iter1} directories in \texttt{clean\_md\_datasets/} preserve each stage's output, enabling comparison and rollback.
+
+Figure~\ref{fig:cleandata1} through Figure~\ref{fig:cleandata4} illustrate each stage of the preprocessing pipeline on a representative page from \textit{中医基础理论}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{cleandata1.png}
+  \caption{Stage 0 --- Raw PDF source: a scanned page from a TCM university textbook. OCR scanning introduces character substitution errors, dropped radicals, and structural noise that make the raw text unsuitable for knowledge extraction.}
+  \label{fig:cleandata1}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{cleandata2.png}
+  \caption{Stage 1 --- Text extraction from PDF: the raw OCR output as plain text. Character-level noise, merged lines, and garbled punctuation are visible throughout.}
+  \label{fig:cleandata2}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{cleandata3.png}
+  \caption{Stage 2 --- LLM-assisted cleaning and Markdown conversion (\texttt{clean\_raw\_data.py}): DeepSeek V3.2 repairs OCR artefacts, restores paragraph structure, and infers Markdown headings from typographic cues. The output is human-readable and structurally coherent.}
+  \label{fig:cleandata3}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{cleandata4.png}
+  \caption{Stage 3 --- Sentence parsing to JSONL (\texttt{parse\_sentence.py}): each paragraph is rewritten as a self-contained, subject-explicit prose unit and stored as a JSONL record. Every line is an independent extraction unit, enabling fully concurrent EDC processing.}
+  \label{fig:cleandata4}
+\end{figure}
+
+% ------------------------------------------------------------------------

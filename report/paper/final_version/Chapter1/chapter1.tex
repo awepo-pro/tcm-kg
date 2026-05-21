@@ -1,0 +1,160 @@
+\chapter{Project Overview and System Architecture}
+\label{ch:overview}
+\ifpdf
+    \graphicspath{{Chapter1/Chapter1Figs/PNG/}{Chapter1/Chapter1Figs/PDF/}{Chapter1/Chapter1Figs/}}
+\else
+    \graphicspath{{Chapter1/Chapter1Figs/EPS/}{Chapter1/Chapter1Figs/}}
+\fi
+
+\section{Objectives and Capabilities}
+
+The project delivers four tightly coupled capabilities that together constitute the full pipeline from raw text to user-facing query interface:
+
+\begin{enumerate}
+  \item \textbf{Data acquisition:} Automated web crawlers and PDF parsers compile a bilingual Chinese--English herb dictionary from complementary online pharmacological databases, and raw textbook corpora are extracted from authoritative TCM university texts.
+  \item \textbf{Data preprocessing:} An LLM-assisted three-stage pipeline corrects pervasive OCR artefacts, converts raw text into a structured heading hierarchy via Markdown parsing, and then re-segments the text into self-contained, subject-explicit prose paragraphs stored as JSONL. This stage transforms noisy, scanned-book text into extraction-ready input and is the critical prerequisite for high-quality KG construction.
+  \item \textbf{Knowledge graph construction:} An adapted EDC-based extraction framework identifies named entities in each paragraph, assigns fine-grained TCM semantic types to those entities, extracts relational triples guided by the typed entities, and loads the result into a Neo4j graph database with 384-dimensional multilingual vector embeddings. The pipeline operates fully asynchronously to achieve practical throughput over thousands of paragraphs.
+  \item \textbf{Web demonstration:} A deployed two-service web application exposes the knowledge graph to end users via a graph visualisation API and an LLM chat interface grounded in hybrid KG-plus-document retrieval. The application includes user authentication, conversation persistence, safety gating via a scope validator, and real-time streaming responses.
+\end{enumerate}
+
+\section{Technology Stack}
+
+\begin{table}[h]
+  \caption{Technology stack}
+  \centering
+  \begin{tabularx}{\textwidth}{lX}
+    \toprule
+    Layer & Technology \\
+    \midrule
+    Language & Python 3.10--3.13, Javascript\\
+    Dependency management & \texttt{uv} (PEP 517) \\
+    LLM  & OpenAI-compatible endpoint \\
+    Vector store (document RAG) & FAISS via LlamaIndex \\
+    Graph RAG  & \texttt{neo4j-graphrag} \newline (with \texttt{sentence-transformers} extra) \\
+    Embeddings & SentenceTransformer \newline \texttt{paraphrase-multilingual-MiniLM-L12-v2} (local) \\
+    Web backend & Flask, Flask-Login, Flask-SQLAlchemy, Flask-CORS \\
+    Web frontend & React + Vite (SPA, served by \texttt{web\_api}) \\
+    User database & MySQL (\texttt{tcm\_chat\_db}) \\
+    Graph database & Neo4j 5.18 with cosine vector index (384 dim.) \\
+    Containerisation & Docker + Docker Compose \\
+    Tunnel & Cloudflare Tunnel (\texttt{cloudflared}) \\
+    \bottomrule
+  \end{tabularx}
+  \label{tab:techstack}
+\end{table}
+
+The technology choices reflect three design priorities. First, \textit{cost efficiency}: DeepSeek V3.2/Qwen 3.6 plus provides competitive Chinese-language performance at a fraction of cost compared to other modern large language model, such as GPT-4, Claude Opus 4.6, Gemini 3, making large-scale extraction over thousands of paragraphs economically viable. Second, \textit{local inference for embeddings}: running \texttt{paraphrase-multilingual-MiniLM-L12-v2} locally avoids network latency during embedding generation and ensures the 384-dimensional multilingual model can handle mixed Chinese--English entity names without a paid embedding API. Third, \textit{operational simplicity}: Docker Compose orchestrates all services (Neo4j, web\_api, graph\_api, MySQL) in a single configuration file, and Cloudflare Tunnel exposes the application to the internet without opening inbound firewall ports, making deployment straightforward from any server with outbound internet access.
+
+\section{System End-to-End Summary}
+
+Raw TCM texts arrive as plain-text or scanned PDF files. Because OCR quality is poor and the text is frequently garbled, an LLM-assisted pipeline in \texttt{clean\_data/} first smooths and restructures the text before converting it to JSONL. The EDC framework then extracts (subject, relation, object) triples; each paragraph is processed through three sequential LLM stages (entity extraction, semantic typing, and entity-guided OIE), with all paragraphs in a batch running concurrently under an asyncio semaphore. The resulting triples are loaded into Neo4j and indexed with SentenceTransformer vector embeddings. A web application --- comprising a graph API service and a chat API service --- exposes this knowledge to end users: the graph service responds to concept queries by traversing the Neo4j graph (with a regex and vector fallback when exact matches fail), while the chat service performs hybrid retrieval (up to 20 KG triplets plus top-5 FAISS document chunks) and feeds the results to DeepSeek V3.2 to generate responses, which are streamed to the user interface in real time as Server-Sent Events.
+
+\section{System Architecture}
+\label{sec:architecture}
+
+The project is organized into four core subprojects plus a separate web application repository, each with its own \texttt{pyproject.toml} and isolated \texttt{uv} virtual environment. This separation allows each component to carry different Python version requirements and dependency sets without conflict:
+
+\begin{lstlisting}
+KG_TCM/                        (offline pipeline)
+|-- data_extraction/           # Crawlers, PDF parsers, herb dictionary
+|-- clean_data/                # LLM-driven text preprocessing
+`-- edc_kg/                    # Knowledge graph construction (EDC + Neo4j)
+
+web/                           (online demonstration)
+|-- backend/
+|   |-- services/
+|        |-- web_api/          # Chat + auth Flask service (port 5001)
+|        `-- graph_api/        # Neo4j graph query Flask service (port 5000)
+|-- load_tcm/                  # Neo4j data loading utility
+|-- frontend/                  # React/Vite SPA
+`-- cloudflared/               # cloudflared tunnel
+\end{lstlisting}
+
+The high-level component interaction is:
+
+\begin{lstlisting}
+[TCM Textbooks / Web Crawlers]
+        |
+        v
+  data_extraction
+  (herb_dictionary.json, raw .txt corpora)
+        |
+        v
+   clean_data
+  (OCR problems -> LLM smoothing;
+   cleaned Markdown -> structured JSONL)
+        |
+        v
+     edc_kg
+  (EDC: NER -> FET -> OIE -> Neo4j + vector index)
+        |
+        v (load_tcm/ imports KG dump into Neo4j)
+  +-------------------------------------+
+  |         Web Application             |
+  |  graph_api <-- Neo4j graph query    |
+  |  web_api   <-- hybrid RAG + DeepSeek|
+  |  frontend  <-- React/Vite SPA       |
+  +-------------------------------------+
+        |
+        v
+  User at tcm2.anton.solutions
+\end{lstlisting}
+
+The architecture embodies a clean separation between the \textbf{offline data pipeline} and the \textbf{online serving layer}. The offline pipeline is a strictly linear data transformation sequence: each stage produces artefacts consumed by the next, and stages cannot be parallelised across the pipeline boundary without completing all upstream steps. This linearity simplifies debugging and re-running individual stages when prompt parameters or model versions change. The web application, by contrast, is a persistent microservice stack that consumes only the \textit{finished} Neo4j database exported by the pipeline; it has no runtime dependency on the offline pipeline's Python environments or intermediate files.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  qbox/.style    ={rectangle, rounded corners=4pt, draw=black!70, fill=gray!8,
+                   minimum width=46mm, minimum height=11mm, align=center, inner sep=4pt},
+  kgbox/.style   ={rectangle, rounded corners=4pt, draw=teal!70!black, fill=teal!8,
+                   minimum width=46mm, minimum height=14mm, align=center, inner sep=4pt},
+  ragbox/.style  ={rectangle, rounded corners=4pt, draw=blue!65!black, fill=blue!8,
+                   minimum width=46mm, minimum height=14mm, align=center, inner sep=4pt},
+  ctxbox/.style  ={rectangle, rounded corners=4pt, draw=violet!60!black, fill=violet!6,
+                   minimum width=78mm, minimum height=11mm, align=center, inner sep=4pt},
+  llmbox/.style  ={rectangle, rounded corners=4pt, draw=orange!70!black, fill=orange!10,
+                   minimum width=50mm, minimum height=11mm, align=center, inner sep=4pt},
+  outbox/.style  ={rectangle, rounded corners=4pt, draw=black!70, fill=gray!8,
+                   minimum width=46mm, minimum height=11mm, align=center, inner sep=4pt},
+  arr/.style     ={-Stealth, thick},
+]
+
+% Row 1: User Question (centred on x=0)
+\node[qbox] (q) at (0, 0) {User Question \\ \scriptsize(natural-language TCM query)};
+
+% Row 2: Keyword Extraction
+\node[qbox] (kw) at (0, -1.8) {Keyword / Concept Extraction \\ \scriptsize\texttt{extract\_tcm\_concepts()}};
+
+% Row 3: KG (left) and RAG (right) side-by-side, symmetric about x=0
+\node[kgbox]  (kg)  at (-3.2, -4.0) {Knowledge Graph Retrieval \\ \scriptsize Neo4j vector + Cypher \\ \scriptsize($\rightarrow$ typed triplets)};
+\node[ragbox] (rag) at ( 3.2, -4.0) {Document RAG Retrieval \\ \scriptsize FAISS / LlamaIndex \\ \scriptsize($\rightarrow$ text chunks)};
+
+% "in parallel" annotation between KG and RAG (clear space)
+\node[font=\scriptsize\itshape, text=gray!60!black] at (0, -4.0) {in parallel};
+
+% Row 4: Combined Context (full width, centred)
+\node[ctxbox] (ctx) at (0, -6.4) {Combined Context \\ \scriptsize(KG triplets + document chunks + conversation history)};
+
+% Row 5: LLM
+\node[llmbox] (llm) at (0, -8.2) {LLM (DeepSeek V3.2)};
+
+% Row 6: Streamed response
+\node[outbox] (out) at (0, -10.0) {Streamed Response \\ \scriptsize(SSE to React frontend)};
+
+% Arrows -- routed around boxes, never through them
+\draw[arr] (q)  -- (kw);
+\draw[arr] (kw.south) -- ++(0, -0.4) -| (kg.north);
+\draw[arr] (kw.south) -- ++(0, -0.4) -| (rag.north);
+\draw[arr] (kg.south)  -- ++(0, -0.4) -| (ctx.north -| kg.south);
+\draw[arr] (rag.south) -- ++(0, -0.4) -| (ctx.north -| rag.south);
+\draw[arr] (ctx) -- (llm);
+\draw[arr] (llm) -- (out);
+
+\end{tikzpicture}
+\caption{High-level system architecture. The user's natural-language question is first parsed for TCM keywords; the extracted concepts are then dispatched \emph{in parallel} to two retrieval paths --- the Neo4j Knowledge Graph (typed triplets via vector match + Cypher neighbourhood expansion) and the FAISS document RAG (top-$k$ text chunks). Their outputs are merged into a single context window and injected into the LLM (DeepSeek V3.2), whose grounded response is streamed back to the user. The KG and vector store are both populated offline by the data pipeline described in Chapter~\ref{ch:kgconstruction}.}
+\label{fig:system_arch}
+\end{figure}
+
+% ------------------------------------------------------------------------

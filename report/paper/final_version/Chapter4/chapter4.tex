@@ -1,0 +1,151 @@
+\chapter{Information Retrieval and Web Application}
+\label{ch:webapp}
+\ifpdf
+    \graphicspath{{Chapter4/Chapter4Figs/PNG/}{Chapter4/Chapter4Figs/PDF/}{Chapter4/Chapter4Figs/}}
+\else
+    \graphicspath{{Chapter4/Chapter4Figs/EPS/}{Chapter4/Chapter4Figs/}}
+\fi
+
+\section{Query-Time Retrieval}
+
+\textbf{Purpose:} Provides two complementary and independently operable retrieval paths over the built knowledge base --- a FAISS-based dense document retrieval for paragraph-level text and a Neo4j graph-vector retriever for structured entity-and-relationship retrieval --- which together constitute the hybrid RAG backbone of the web application.
+
+\paragraph{\texttt{TCMTranslationRAG} (\texttt{retriever.py}).}
+Built on the LlamaIndex framework. During initialisation, \texttt{TCMTranslationRAG} checks whether a pre-built FAISS index exists on disk in \texttt{index\_dir}. If not, it reads all documents from \texttt{data\_dir} (the cleaned TCM textbook Markdown files produced by \texttt{clean\_data/}), splits each document with \texttt{SentenceSplitter} (chunk size 1,024 tokens, overlap 20 tokens), builds a \texttt{VectorStoreIndex} using \texttt{paraphrase-multilingual-MiniLM-L12-v2} embeddings, and persists the index to disk for subsequent runs. The 1,024-token chunk size is chosen to balance retrieval granularity against context inclusion: smaller chunks improve precision but may lose sentence-spanning context needed to answer multi-part questions. At query time, \texttt{query(tcm\_term)} instantiates a \texttt{CustomSimilarityRetriever} that retrieves the top-10 candidates by cosine similarity and filters them by a configurable \texttt{similarity\_threshold} (default 0.35), returning up to 5 \texttt{RAGResult} objects (Pydantic model with fields \texttt{content}, \texttt{metadata}, and \texttt{score}).
+
+\paragraph{\texttt{Neo4jVectorSearch} (\texttt{vector\_search.py}).}
+Connects to the running Neo4j instance and wraps a \texttt{VectorCypherRetriever} from the \texttt{neo4j-graphrag} library. The design implements a two-phase retrieval pattern: the vector similarity search phase identifies the $k$ most relevant entity nodes by comparing the query embedding against the \texttt{vector\_index\_384} cosine ANN index, then the Cypher traversal phase expands each matched node into its immediate neighbourhood:
+
+\begin{lstlisting}[language=SQL]
+OPTIONAL MATCH (node)-[r]-(m)
+WITH node, score,
+     collect({
+         connected_name: m.name,
+         connected_properties: properties(m),
+         relationship_type: type(r),
+         direction: CASE ...
+     })[0..10] AS relationships
+RETURN node.name, properties(node), labels(node), relationships, score
+\end{lstlisting}
+
+This returns not just the matched entity but all its immediate graph neighbours, providing grounded relational context for the LLM to reason over. A custom \texttt{result\_formatter} strips the raw \texttt{embedding} vector property from returned nodes before serialisation, keeping the context window occupied by textual content rather than 384 floating-point numbers. The combination of vector-based entity matching with Cypher-based neighbourhood expansion is what makes this a graph-RAG retriever rather than a simple dense retrieval: the vector search handles lexical and semantic variants of herb names, while the graph traversal surfaces the structured pharmacological relationships that make TCM-KG's context qualitatively richer than plain document retrieval.
+
+\section{Web Application Overview}
+
+\textbf{Purpose:} Delivers the TCM knowledge graph to end users via a deployed web application hosted at \texttt{tcm2.anton.solutions}, combining graph-based and document-based retrieval with a DeepSeek V3.2 LLM to answer TCM questions in real time with full conversation history and safety gating.
+
+The application is a separate repository (\texttt{web/}) structured as a Docker Compose stack with three primary services (\texttt{web\_api}, \texttt{graph\_api}, Neo4j) plus MySQL for user data persistence. All services are exposed to the internet through a Cloudflare Tunnel, eliminating the need to open inbound firewall ports or configure a reverse proxy manually.
+
+\section{The \texttt{graph\_api} Service}
+
+A Flask service listening on port 5000 that exposes two endpoints serving different consumers. The public \texttt{/api/graph} endpoint accepts a concept name and a traversal depth, queries Neo4j for entity paths up to that depth, and returns a \texttt{\{nodes, edges\}} JSON payload consumed by the React frontend's graph visualisation component. The internal \texttt{/api/internal/graph\_data} endpoint is called exclusively by \texttt{web\_api} during response generation and returns structured \texttt{\{subject, predicate, object, semantic\_type\}} triplets using a three-tier fallback strategy designed to handle varying degrees of name exactness:
+\begin{enumerate}
+  \item \textbf{Exact substring match} (\texttt{CONTAINS}) on \texttt{node.name}: covers precisely-entered canonical herb names such as 黄芪 or 桂枝.
+  \item \textbf{Case-insensitive regex match}: handles partial names, alternative romanisations, and slight misspellings, e.g., matching 黄耆 for 黄芪.
+  \item \textbf{Vector embedding fallback} via \texttt{Neo4jVectorSearch}: handles synonyms, alias forms, and English herb names not present as exact node names.
+\end{enumerate}
+Results from multiple matching nodes are merged using a 70/30 outgoing/incoming edge ratio: 70\% of triplets are drawn from edges where the matched node is the subject (capturing the herb's own properties: 功效, 主治, 归经), and 30\% from edges where it is the object (capturing contextual associations: formulas that contain the herb, syndromes that contraindicate it). A \texttt{CASE WHEN n.name IN \$exact\_names THEN 0 ELSE 1 END} ordering term within the Cypher query ensures that exactly-named nodes rank ahead of approximate matches, so the most relevant triplets appear first in the context window.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{debug_triplets.jpeg}
+  \caption{Debug panel (visible in development mode only) showing the raw KG triplets retrieved by \texttt{graph\_api} for the question \textit{肉桂和五味子有相同之處嗎？} (Do cinnamon bark and schisandra berry share common properties?). Two entity sub-graphs are returned: one for 肉桂 (Cinnamomum cassia) with relations including processing variants (加工規格), herb pairings (配伍中藥), formula membership (用於方劑), sensory characteristics (氣味特徵), and contraindications (配伍禁忌); and one for 阳和汤, a classical formula that contains 肉桂 as a component. This debug view confirms the three-tier retrieval is correctly resolving the two TCM concepts and merging their triplet sets into the LLM context.}
+  \label{fig:debug_triplets}
+\end{figure}
+
+\section{The \texttt{web\_api} Service}
+
+The user-facing Flask service on port 5001 that handles authentication, conversation management, and the full LLM inference pipeline. It uses Flask-Login for session management and SQLAlchemy over MySQL (\texttt{tcm\_chat\_db}) to persist \texttt{User}, \texttt{Conversation}, and \texttt{Message} records, enabling multi-turn conversations with full history context. When a user submits a question, the request flows through the orchestration logic in \texttt{deep\_thinking.py}:
+\begin{enumerate}
+  \item \texttt{ScopeValidator.validate\_question\_scope()} --- a two-layer safety gate that first rejects obviously off-topic or dangerous questions using keyword matching, then calls DeepSeek for a 0--1 relevance score. This prevents wasteful retrieval and model calls on irrelevant inputs.
+  \item \texttt{extract\_tcm\_concepts()} --- prompts DeepSeek to identify the TCM entity names mentioned in the question (herb names, syndrome names, channel names, formula names).
+  \item \texttt{\_question\_analyze()} --- generates a structured chain-of-thought analysis of the question's intent, knowledge domain, and conceptual relationships using a dedicated prompt with \texttt{<think>}/\texttt{<result>} tags.
+  \item \texttt{\_graph\_rag()} --- calls \texttt{graph\_api/api/internal/graph\_data} with the extracted concepts to retrieve up to 20 relevant KG triplets via the three-tier fallback strategy.
+  \item \texttt{\_article\_rag()} --- uses \texttt{TraditionalRAG} (LlamaIndex + local SentenceTransformer FAISS index over the cleaned TCM textbooks) to retrieve the most relevant document chunks.
+  \item The combined context --- KG triplets, document chunks, question analysis, and conversation history --- is assembled into a final DeepSeek prompt and the response is streamed back to the React frontend as Server-Sent Events (SSE), with each token streamed as it is generated.
+\end{enumerate}
+
+\paragraph{\texttt{TraditionalRAG} (\texttt{web\_api/retriever.py}).}
+Manages per-subfolder FAISS indexes built over the cleaned TCM textbook Markdown files produced by the offline preprocessing pipeline. On first run, it reads all documents from \texttt{data\_dir}, splits them with LlamaIndex's \texttt{SentenceSplitter} (chunk size 1,024, overlap 20), builds a \texttt{VectorStoreIndex} per subfolder (one per textbook), and persists each index to disk. Subsequent service restarts load the persisted indexes without recomputing embeddings. At query time, the retriever searches all indexes in parallel and re-ranks results by cosine similarity score before returning the top-5 results that exceed a 0.65 similarity threshold. This threshold is deliberately higher than the \texttt{TCMTranslationRAG} baseline (0.35) to ensure only genuinely relevant document passages enter the final answer context.
+
+\section{Safety: \texttt{ScopeValidator}}
+
+A two-layer safety gate that prevents the system from answering questions outside its intended TCM scope or questions that could cause harm. The first layer performs a fast keyword and regex check against a hardcoded set of TCM-related terms (positive patterns: herb names, syndrome names, classical concept terms) and explicit rejection patterns (off-topic medical specialties, politically sensitive topics, explicit harmful queries). This layer runs in microseconds and short-circuits before any LLM call for clearly in-scope or clearly out-of-scope questions. The second layer issues a DeepSeek LLM classification call that returns a 0--1 relevance score and a binary yes/no judgment, providing a more nuanced gate for edge cases. The validator additionally appends a standard medical disclaimer to every response reminding users that TCM-KG is for educational purposes only, and escalates with urgent safety warnings when the question describes acute or emergency symptoms.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{scope_reject.jpeg}
+  \caption{\texttt{ScopeValidator} in action: the off-topic question \textit{今天有什麼特別新聞嗎？} (Is there any special news today?) is immediately rejected with the message \textit{您的问题不属于中医药咨询范围} (Your question is outside the scope of TCM consultation). The rejection occurs before any graph retrieval or LLM inference call is made, preventing wasteful computation on clearly irrelevant inputs. The sidebar shows the user's conversation history, demonstrating that in-scope queries such as \textit{當歸有什麼用？} and \textit{肉桂和五味子有相同之處嗎？} were successfully answered in prior sessions.}
+  \label{fig:scope_reject}
+\end{figure}
+
+\section{Frontend}
+
+A React + Vite single-page application built to \texttt{frontend/dist/} and served as static files by the \texttt{web\_api} Flask service. The React frontend is organised into two main views: a chat interface that communicates with \texttt{web\_api} for authentication, conversation management, and streaming responses; and a graph visualisation panel that communicates directly with \texttt{graph\_api} to render interactive knowledge graph subgraphs for queried TCM concepts. The graph view uses a force-directed layout to display entity nodes and labelled relation edges, allowing users to visually explore the pharmacological neighbourhood of any TCM entity.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{index-write.png}
+  \caption{Current production landing page at \texttt{tcm2.anton.solutions} (light theme). The interface exposes four feature modules --- \textit{智能對話} (AI chat), \textit{中醫翻譯} (TCM translation), \textit{尋醫問診} (symptom inquiry), and \textit{知識圖譜} (knowledge graph explorer) --- though at the time of writing only the \textit{智能對話} module is fully implemented.}
+  \label{fig:index_write}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{index-black.png}
+  \caption{Dark-theme variant of the TCM-KG landing page. Both light and dark display modes are supported and user-selectable.}
+  \label{fig:index_black}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{Ex1.png}
+  \caption{First demonstration query: \textit{當歸有什麼用？} (What is Angelica sinensis used for?). The system activates \textit{深度思考} (deep thinking) mode, invoking the hybrid graph-document retrieval pipeline and chain-of-thought reasoning to produce a structured, KG-augmented answer.}
+  \label{fig:ex1}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{Ex1.1.jpeg}
+  \caption{Chain-of-thought (CoT) analysis panel for the \textit{當歸有什麼用？} query. The deep-thinking module generates a structured reasoning trace --- covering problem analysis (問題分析), conceptual breakdown (概念解析), theoretical connections (理論關聯), and learning suggestions (學習建議) --- before composing the final answer. This intermediate reasoning step is augmented by the KG triplets retrieved for \textit{當歸} and serves as grounded context for the LLM's synthesis.}
+  \label{fig:ex1_cot}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{Ex1.2.png}
+  \caption{Knowledge graph neighbourhood of the herb \textit{當歸} (Angelica sinensis) retrieved from Neo4j. The system correctly extracts the TCM keyword \textit{當歸} from the natural-language query and visualises its direct relationships, including channel tropism (歸經), therapeutic actions (功效), and associated conditions (主治) as stored in the graph.}
+  \label{fig:ex1_kg}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{Ex1.3.png}
+  \caption{Second-layer graph expansion for \textit{當歸}: traversing one additional hop from the herb node reveals connected syndrome nodes, co-occurring herbs in classical formulas, and contraindication relationships, illustrating the multi-hop relational knowledge accessible via the TCM-KG graph structure.}
+  \label{fig:ex1_kg2}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{Ex2.1.png}
+  \caption{Second demonstration query involving a compound TCM concept spanning multiple entities. The \texttt{extract\_tcm\_concepts()} step identifies two distinct TCM keywords from the user's question, triggering parallel retrieval from the knowledge graph for each entity.}
+  \label{fig:ex2}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{Ex2.2.png}
+  \caption{Dual-entity knowledge graph retrieval: two separate Neo4j sub-graph queries are executed for the two identified TCM keywords, and the resulting triplet sets are merged into a unified context window before the final DeepSeek V3.2 response is generated and streamed to the user.}
+  \label{fig:ex2_kg}
+\end{figure}
+
+\vspace{1.5em}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{kg.png}
+  \caption{Interactive knowledge graph panel in the web application. Nodes represent TCM entities (herbs, syndromes, symptoms, and treatment principles) and edges encode labelled semantic relations extracted by the EDC pipeline. The graph is rendered client-side from the Neo4j sub-graph returned by the retrieval layer, allowing users to explore multi-hop relational paths visually alongside the LLM-generated answer.}
+  \label{fig:kg_panel}
+\end{figure}
+
+% ------------------------------------------------------------------------

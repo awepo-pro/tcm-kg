@@ -1,0 +1,114 @@
+\chapter{Database Statistics and Source Citations}
+\label{ch:appendix-db}
+
+This appendix consolidates the node/relationship counts for every Neo4j database constructed in the project, together with full APA citations and short descriptions for each source. These are reference figures that complement the discussion in Chapter~\ref{ch:kgconstruction} (see Table~\ref{tab:databases}).
+
+\section{Node and Relationship Counts}
+
+Each row reports the number of \texttt{Entity} nodes and typed relationships in the loaded Neo4j database. The four \texttt{db*} databases correspond to crawler-derived online pharmacological databases; \texttt{tcmteachbook2}--\texttt{tcmteachbook9} are the EDC-extracted textbook knowledge graphs; \texttt{herbaltcm} is the Hong Kong Polytechnic University herbal medicine reference.
+
+\begin{table}[h]
+  \caption{Per-database node and relationship counts}
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Database & Nodes & Relationships \\
+    \midrule
+    db1            &     949 &   1{,}960 \\
+    db2            & 33{,}587 &  34{,}841 \\
+    db3            & 18{,}862 &  12{,}971 \\
+    db4            &  1{,}542 &   1{,}506 \\
+    \midrule
+    tcmteachbook2  & 20{,}365 &  52{,}869 \\
+    tcmteachbook3  & 17{,}941 &  27{,}763 \\
+    tcmteachbook4  & 15{,}621 &  66{,}074 \\
+    tcmteachbook5  & 12{,}726 &   9{,}853 \\
+    tcmteachbook6  &  1{,}048 &      524 \\
+    tcmteachbook7  &  7{,}618 &   5{,}341 \\
+    tcmteachbook8  &  2{,}974 &   2{,}421 \\
+    tcmteachbook9  &  2{,}860 &   5{,}282 \\
+    \midrule
+    herbaltcm      &  1{,}492 &   4{,}078 \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:appendix-db-counts}
+\end{table}
+
+\section{Source Citations and Descriptions}
+
+\subsection*{db1 --- TCMPG (CDUTCM Plant Genome)}
+
+APA: Meng, F. (n.d.). \textit{TCMPG}. \url{https://cbcb.cdutcm.edu.cn/TCMPG/resource/plants/}
+
+Although hundreds of medical plants have been sequenced, the related data were scattered across different sources, hindering systematic research. To solve this challenge, the integrative database TCMPG (Traditional Chinese Medicine Plant Genome) was proposed. TCMPG deposits the genome data of TCM plants and provides a series of computational tools for systematic analysis. At present, 160 kinds of plants, 195 corresponding genomes, and 255 herbs (different parts from the same plant), together with the related information on plant species, genomes, and herbal medicines, are included. The main genomic analysis tools embedded in TCMPG --- BLAST, SSR Finder, JBrowse, Synteny Viewer, and HmmSearch --- facilitate systematic analysis on medical plants.
+
+\subsection*{db2 --- TCMBank}
+
+APA: TCMBank. (n.d.). \url{https://tcmbank.cn/}
+
+TCMBank provides standardised information about traditional Chinese medicines, ingredients, diseases, and their corresponding gene targets, establishing a comprehensive network containing six pairs of relationships. TCMBank has an intelligent document identification module which can regularly download the latest documents and intelligently retrieve information of TCM in them. TCMBank can be continuously updated after manual check. At present, TCMBank is the most comprehensive, downloadable, and largest non-commercial TCM database, providing strong support for modern drug discovery.
+
+\subsection*{db3 --- TCM-ID (\texttt{tcmid\_crawler})}
+
+APA: TCM-ID. (n.d.). \url{https://bidd.group/TCMID/}
+
+TCM-ID is the key data resource centre for facilitating research and clinical investigations in Traditional Chinese Medicine. It supports authentication of TCM herbs, links to healthcare big data (via ICD-11 traditional medicine condition codes), and bridges to AI tools via molecular representations recognisable by AI tools. TCM-ID was first launched in 2005 and is maintained by the Bioinformatics \& Drug Design (BIDD) group, Department of Pharmacy, National University of Singapore.
+
+\paragraph{Data sources and preprocessing (TCM-ID).}
+TCM prescriptions and treated diseases were collected manually from CFDA, the Chinese Pharmacopoeia (2015), Chinese Classical Prescriptions, Current Kampo Medicine, the National Administration of TCM, and the Taiwan Herbal Pharmacopeia. 7{,}443 prescriptions with composition, functions, symptoms, traditional medicine patterns, and links to modern diseases were assembled; 366 ICD-11 codes were assigned to 4{,}601 prescriptions. TCM components (2{,}751 components covering $\sim$1{,}400 commonly used herbs) were integrated from TCM-ID Version~1, the comprehensive Chinese--Latin--English Dictionary of Chinese Herbal Medicines, SymMap, and ETCM, with plant DNA barcodes from BOLD and GenBank and geo-authentic habitat data from atlases. Chemical ingredients (7{,}375) and targeted genes (768 targets, including 463 human proteins and 305 pathogenic microbes) were aggregated from PubChem, ChEMBL, NPASS, ETCM, SymMap, and published papers; 1{,}292 ingredients meet experimental activity thresholds. 27{,}631 human samples (healthy and diseased, 56 diseases) with gene expression data were extracted from GEO, ARCHS4, and GTEx; healthy human proteome data come from the Human Proteome Map.
+
+Chemical preprocessing canonicalised SMILES from PubChem, computed InChIKeys via Open Babel for deduplication, and generated 11 molecular descriptor families (formula, mass, alogP/mlogP/xlogP, hydrogen-bond counts, polar surface area, rotatable bonds, ring/heavy-atom counts, Lipinski-Ro5 failures) using PaDEL. Protein expression follows the methodology of Kim et al.\ (Nature 2014, PMID 24870542); gene expression uses Kallisto alignment with \texttt{preprocessCore}-based quantile normalisation and \texttt{sva}-based batch correction (Nature Communications 2018, PMID 29636450). Interactive heatmaps are clustered with \texttt{heatmap.2} and rendered with Highcharts; violin plots use \texttt{ggstatsplot}.
+
+\subsection*{db4 --- TCMSP (\texttt{tcmsp\_crawler})}
+
+APA: TCMSP --- Traditional Chinese Medicine Systems Pharmacology Database and Analysis Platform. (n.d.). \url{https://tcmsp-e.com/browse.php?qc=herbs}
+
+Keywords: systems pharmacology, network pharmacology, systems biology, Traditional Chinese Medicine.
+
+TCMSP integrates systems biology and pharmacology to advance drug discovery and the understanding of therapeutic mechanisms in TCM. It contains all 499 herbs registered in the Chinese Pharmacopoeia (2010) with 12{,}144 chemicals; explores active ingredients and targets via structure-, omics- and network-based investigations; and develops informatics methods to infer drug--disease connections. The search module exposes herbal information, ADME data for each compound, targets, and disease information. Results include 3D structures, ADME data, drug--target networks, and target--disease networks. The platform also provides a chemical screening process based on ADME features.
+
+\subsection*{herbaltcm --- Chinese Herbal Medicine Database (\texttt{herbaltcm\_crawler})}
+
+APA: Chinese Herbal Medicine Database. (n.d.). \url{https://herbaltcm.sn.polyu.edu.hk/}
+
+This database contains information for more than 400 types of commonly used Chinese medicinal (CM) herbs in Hong Kong, including pictures and an overview of source, basic nature, action, usage, and safety. It is maintained by The Hong Kong Polytechnic University as a herbal medicine information platform supporting both teaching and learning of TCM. Indications for each herb are suggested based on both TCM and Western medicine principles, and literature evidence for reported effects (and side effects) is provided where available. The corpus emphasises decoction pieces (processed and cut Chinese medicinals) alongside some materia medica in raw form.
+
+\subsection*{tcmteachbook2 --- 中藥學 (Materia Medica, 10th ed.)}
+
+APA: 鍾贛生 (主編). (2021). \textit{中藥學} (第10版). 中國中醫藥出版社.
+
+\subsection*{tcmteachbook3 --- 中医基础理论 (TCM Foundational Theory, 2nd ed.)}
+
+APA: 孫廣仁 (主編). (2007). \textit{中医基础理论} (第2版). 中國中醫藥出版社.
+
+\subsection*{tcmteachbook4 --- 中医诊断学 (TCM Diagnostics, 2nd ed.)}
+
+APA: 朱文鋒 (主編). (2007). \textit{中医诊断学} (第2版). 中國中醫藥出版社.
+
+\subsection*{tcmteachbook5 --- Index of Materia Medica (CTCMPAO)}
+
+APA: \textit{Index of Materia Medica} [PDF]. CTCMPAO. (n.d.). \url{https://www.ctcmpao.on.ca/resources/forms-and-documents/Index_of_Materia_Medica.pdf}
+
+\subsection*{tcmteachbook6 --- CMCHK Schedule of Plant-based Chinese Herbal Medicines}
+
+APA: \textit{List of plant-based Chinese herbal medicines specified in the Schedules of the Chinese Medicine Ordinance} [PDF]. Chinese Medicine Council of Hong Kong. (n.d.). \url{https://www.cmchk.org.hk/pcm/pdf/List_of_plant-based_sc.pdf}
+
+\subsection*{tcmteachbook7 --- HK Herbarium / HK Plant Database (\texttt{ndmctsgh\_crawler})}
+
+APA: HK Herbarium --- HK Plant Database. (n.d.). \url{https://www.herbarium.gov.hk/en/hk-plant-database/}
+
+The Hong Kong Herbarium is responsible for collection, identification, and management of plant specimens of Hong Kong according to well-established classification systems and international practice. Such specimens serve as authentic records of Hong Kong flora. The Herbarium updates the Check List of Hong Kong Plants, produces educational leaflets on local plants and flora conservation, and responds to enquiries on Hong Kong flora from government departments, researchers, students, and the public.
+
+\subsection*{tcmteachbook8 --- Zang Fu Syndromes (\texttt{USdragon\_crawler})}
+
+APA: McDonald, J., \& Penner, J. (1998). \textit{Zang Fu syndromes: Differential diagnosis and treatment}. Lone Wolf Press.
+
+\url{https://www.americandragon.com/index.htm}
+
+\textit{Zang Fu Differential Diagnosis and Treatment} (Harley P.~Gale, Pacific Journal of Oriental Medicine, 1999) describes the book as a comprehensive clinical reference on the differential diagnosis of Zang Fu syndromes and their treatment with herbs and acupuncture, following on from Jeremy Ross's 1984 \textit{Zang Fu --- the Organ Systems of Traditional Chinese Medicine}. Syndromes are organised by the five elements, with Xu--Shi and hot--cold diagrams differentiating the syndromes of each Zang and Fu. Etiology is presented with predisposing and precipitating factors, clinical manifestations (including tongue and pulse), complications, and associations with Western conditions. Treatment options cover acupuncture (with point functions) and herbal formulae cross-referenced by page number. Clear flow charts summarise the etiology, progression, and complications of each Zang and Fu, and the book also describes eleven complex syndromes involving two Zang.
+
+\subsection*{tcmteachbook9 --- 方剂学 (Herbal Formulas, 10th ed.)}
+
+APA: 李冀. (2021). \textit{方剂学} (10版). 中国中医药出版社.
+
+% ------------------------------------------------------------------------

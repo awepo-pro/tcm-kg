@@ -173,11 +173,29 @@ export default function ChatPage() {
   const [dbIdOrder, setDbIdOrder]         = useState([]);   // ordered list of dbIds + DRAFT_ID
   const [currentDbId, setCurrentDbId]     = useState(null); // DRAFT_ID | '42' | null
 
-  const [inputText, setInputText]   = useState('');
+  const [inputDrafts, setInputDrafts] = useState({});   // { [dbId|DRAFT_ID]: string }
   const [deepthink, setDeepthink]   = useState(false);
   const [isDeleteMode, setDeleteMode] = useState(false);
   const [selected, setSelected]     = useState(new Set());
-  const [streaming, setStreaming]   = useState(false);
+  const [streamingMap, setStreamingMap] = useState({});   // { [dbId]: true }
+
+  // Per-conversation input draft, exposed via the same inputText/setInputText
+  // API the rest of the component uses.
+  const draftKey  = currentDbId || DRAFT_ID;
+  const inputText = inputDrafts[draftKey] || '';
+  const setInputText = (v) =>
+    setInputDrafts(prev => ({
+      ...prev,
+      [draftKey]: typeof v === 'function' ? v(prev[draftKey] || '') : v,
+    }));
+
+  const setConvStreaming = (dbId, on) =>
+    setStreamingMap(prev => {
+      if (on) return { ...prev, [dbId]: true };
+      const { [dbId]: _drop, ...rest } = prev;
+      return rest;
+    });
+  const isConvStreaming = (dbId) => !!streamingMap[dbId];
 
   const [graphVisible, setGraphVisible] = useState(false);
   const [currentNode, setCurrentNode]   = useState(null);
@@ -189,12 +207,15 @@ export default function ChatPage() {
   const allNodesRef       = useRef([]);
   const allEdgesRef       = useRef([]);
   const conversationsRef  = useRef({});
-  const eventSourceRef    = useRef(null);
+  const eventSourcesRef   = useRef({});   // { [dbId]: EventSource }
 
   useEffect(() => { conversationsRef.current = conversations; }, [conversations]);
 
   // Close any open SSE connection when the component unmounts
-  useEffect(() => () => { eventSourceRef.current?.close(); }, []);
+  useEffect(() => () => {
+    Object.values(eventSourcesRef.current).forEach(es => es?.close());
+    eventSourcesRef.current = {};
+  }, []);
 
   /* ── URL sync ─────────────────────────────────────────────────
    * currentDbId → address bar using obfuscated base36 key.
@@ -367,8 +388,8 @@ export default function ChatPage() {
     const url = `/api/conversations/${dbId}/stream?task=${taskId}`;
     const evtSource = new EventSource(url, { withCredentials: true });
 
-    if (eventSourceRef.current) eventSourceRef.current.close();
-    eventSourceRef.current = evtSource;
+    eventSourcesRef.current[dbId]?.close();
+    eventSourcesRef.current[dbId] = evtSource;
 
     evtSource.addEventListener('partial', (e) => {
       const { partial } = JSON.parse(e.data);
@@ -406,17 +427,19 @@ export default function ChatPage() {
 
     evtSource.addEventListener('done', async (e) => {
       evtSource.close();
+      delete eventSourcesRef.current[dbId];
       await reloadMessages(dbId, botTmpId, '');
       clearActiveTask(dbId);
-      setStreaming(false);
+      setConvStreaming(dbId, false);
     });
 
     evtSource.addEventListener('error', (e) => {
       // SSE fires 'error' on connection close too — only act when truly closed
       if (evtSource.readyState === EventSource.CLOSED) {
         evtSource.close();
+        delete eventSourcesRef.current[dbId];
         clearActiveTask(dbId);
-        setStreaming(false);
+        setConvStreaming(dbId, false);
       }
     });
   }, []);
@@ -471,17 +494,18 @@ export default function ChatPage() {
           },
         };
       });
-      // If this is the currently-viewed conversation, show streaming indicator
-      if (dbId === currentDbId) setStreaming(true);
+      // Mark this conversation as streaming (independent of which one is viewed)
+      setConvStreaming(dbId, true);
       streamTask(dbId, taskId, botTmpId);
     });
-  }, [conversations, streamTask, currentDbId]);
+  }, [conversations, streamTask]);
 
   /* ── send message ────────────────────────────────────────────── */
   const sendMessage = async (e) => {
     e.preventDefault();
     const text = inputText.trim();
-    if (!text || streaming) return;
+    if (!text) return;
+    if (currentDbId && currentDbId !== DRAFT_ID && isConvStreaming(currentDbId)) return;
 
     let dbId = currentDbId;
 
@@ -505,6 +529,12 @@ export default function ChatPage() {
         });
         setDbIdOrder(prev => [dbId, ...prev.filter(id => id !== DRAFT_ID)]);
         setCurrentDbId(dbId);
+        // Move the in-flight draft text from DRAFT_ID slot to the new dbId slot
+        // so the input doesn't appear to lose its text mid-send.
+        setInputDrafts(prev => {
+          const { [DRAFT_ID]: stale, ...rest } = prev;
+          return stale ? { ...rest, [dbId]: stale } : rest;
+        });
         await new Promise(r => setTimeout(r, 0));
       } catch { return; }
     }
@@ -526,8 +556,10 @@ export default function ChatPage() {
           { role: 'user', content: text, graph_link: false, meta: {} }],
       },
     }));
-    setInputText('');
-    setStreaming(true);
+    // Clear this conversation's draft explicitly by dbId (avoids stale closure
+    // over draftKey when a draft was just persisted into a real dbId above).
+    setInputDrafts(prev => ({ ...prev, [dbId]: '' }));
+    setConvStreaming(dbId, true);
 
     // Typing indicator bubble — store deepthinkMode so it survives reload
     const botTmpId = `pending-${dbId}`;
@@ -569,7 +601,7 @@ export default function ChatPage() {
               ),
             },
           }));
-          setStreaming(false);
+          setConvStreaming(dbId, false);
           return;
         }
         throw new Error(errData.error || 'Request failed');
@@ -594,7 +626,7 @@ export default function ChatPage() {
           ),
         },
       }));
-      setStreaming(false);
+      setConvStreaming(dbId, false);
     }
   };
 
@@ -801,11 +833,11 @@ export default function ChatPage() {
               <div className={`${styles.msg} ${styles.bot}`}>您好，我是中医药助手。请开始您的对话。</div>
             )}
             {currentMessages.map((msg, i) => (
-              <div key={msg.id || `msg-${i}`} className={`${styles.msg} ${msg.role === 'user' ? styles.user : styles.bot}`}>
+              <div key={`${currentDbId}-${msg.id || `msg-${i}`}`} className={`${styles.msg} ${msg.role === 'user' ? styles.user : styles.bot}`}>
                 {msg.typing
                   ? <TypingIndicator deepthink={!!(deepthink || msg.deepthinkMode)} />
                   : <>
-                      <StreamingContent html={convertTextToHTML(msg.content)} streaming={streaming && msg.id === `pending-${currentDbId}`} />
+                      <StreamingContent html={convertTextToHTML(msg.content)} streaming={isConvStreaming(currentDbId) && msg.id === `pending-${currentDbId}`} />
                       {msg.role === 'assistant' && msg.graph_link && (() => {
                         const url = buildDetailUrl(msg.id, msg._userQuery, msg.content, msg.meta);
                         if (!url) return null;
@@ -825,7 +857,7 @@ export default function ChatPage() {
 
           <form className={styles.inputBar} onSubmit={sendMessage}>
             <input className={styles.input} type="text" placeholder="请输入问题"
-              value={inputText} onChange={e => setInputText(e.target.value)} disabled={streaming} />
+              value={inputText} onChange={e => setInputText(e.target.value)} disabled={isConvStreaming(currentDbId)} />
             <button type="button"
               className={`${styles.deepthinkBtn} ${deepthink ? styles.deepthinkActive : ''}`}
               onClick={() => setDeepthink(d => !d)}>
@@ -834,7 +866,7 @@ export default function ChatPage() {
             <button type="button" className={styles.graphBtn} onClick={toggleGraph}>
               <i className="fas fa-project-diagram" />
             </button>
-            <button type="submit" className={styles.sendBtn} disabled={streaming}>
+            <button type="submit" className={styles.sendBtn} disabled={isConvStreaming(currentDbId)}>
               <i className="fas fa-paper-plane" />
             </button>
           </form>

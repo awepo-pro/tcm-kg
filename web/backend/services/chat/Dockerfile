@@ -65,4 +65,14 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app/services/chat
 
-CMD ["uv", "run", "chat-service"]
+# 1 worker is mandatory: the in-memory _tasks registry is process-local.
+# 16 gthread threads handle long-lived SSE streams and concurrent POSTs.
+CMD ["uv", "run", "gunicorn", \
+     "--bind", "0.0.0.0:5001", \
+     "--worker-class", "gthread", \
+     "--workers", "1", \
+     "--threads", "16", \
+     "--timeout", "120", \
+     "--graceful-timeout", "30", \
+     "--keep-alive", "5", \
+     "chat.main:app"]

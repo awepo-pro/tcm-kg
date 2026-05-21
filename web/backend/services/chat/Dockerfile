@@ -40,6 +40,15 @@ COPY backend/services/chat/pyproject.toml ./services/chat/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package chat --no-install-project
 
+# 5b. Pre-download the SentenceTransformer embedding model into the image so
+#     chat-service doesn't hit huggingface.co for file content on startup.
+#     allow_patterns keeps only the safetensors + tokenizer/config files
+#     SentenceTransformer actually loads, dropping ONNX/OpenVINO/TF/.bin variants
+#     (image layer ~480MB instead of ~4GB).
+ENV HF_HOME=/opt/hf-cache
+ARG RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+RUN uv run --no-sync python -c "from huggingface_hub import snapshot_download; snapshot_download('${RAG_EMBEDDING_MODEL}', allow_patterns=['*.json', '*.txt', '*.md', 'sentencepiece.bpe.model', 'model.safetensors', '1_Pooling/*'])"
+
 # 6. Copy application source
 COPY backend/services/chat/src ./services/chat/src
 

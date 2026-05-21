@@ -60,6 +60,13 @@ services:
       - PYTHONUNBUFFERED=1
       - RAG_INDEX_DIR=./data/faiss_storage
       - RAG_DATA_DIR=./data/test_data
+      # Point llama-index's cache_folder at the HF cache baked into the image
+      # (Dockerfile sets HF_HOME=/opt/hf-cache; HF Hub stores under <HF_HOME>/hub).
+      # Without this, HuggingFaceEmbedding overrides cache_folder to
+      # /root/.cache/llama_index and re-downloads the model on every start.
+      - LLAMA_INDEX_CACHE_DIR=/opt/hf-cache/hub
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
     env_file: [.env]
     depends_on:
       database: { condition: service_healthy }

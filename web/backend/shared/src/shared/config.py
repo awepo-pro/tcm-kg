@@ -20,5 +20,8 @@ FLASK_SECRET_KEY = os.getenv('FLASK_SECRET_KEY', 'dev-secret-change-me')
 LLM_MODEL = "deepseek-chat"
 
 # ── RAG ───────────────────────────────────────────────────────────────────────
-RAG_INDEX_DIR = "./services/chat/data/faiss_storage"
-RAG_DATA_DIR  = "./services/chat/data/test_data"
+# Defaults assume CWD is `backend/` (see CLAUDE.md). Docker overrides via env
+# because the container's WORKDIR is /app/services/chat, where the data sits
+# at ./data/test_data instead.
+RAG_INDEX_DIR = os.getenv("RAG_INDEX_DIR", "./services/chat/data/faiss_storage")
+RAG_DATA_DIR  = os.getenv("RAG_DATA_DIR",  "./services/chat/data/test_data")

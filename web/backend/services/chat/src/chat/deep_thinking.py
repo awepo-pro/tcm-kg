@@ -185,176 +185,64 @@ def _article_rag(concepts: list[str], analysis):
 
     return result.unwrap()
 
-def _concepts_analysis(question, think, concept, article, graph_rag) -> str:
-    message = [
-        {'role': 'system', 'content': """\
-你是资深中医药专家，擅长深度分析和知识关联。你的任務是理解以下的提示，分柝每個概念的含義。每个概念独占一行，不要编号，不要多余说明。你可以加入思考過程，最後答案必須於 <result>, </result> 之內
+_CONCEPT_TAG_PATTERN = r"<concept_analysis>(.*?)</concept_analysis>"
+_THEORY_TAG_PATTERN = r"<theory_connection>(.*?)</theory_connection>"
+_LEARNING_TAG_PATTERN = r"<learning_path>(.*?)</learning_path>"
 
-例子：
-用户问题：五味子有什麼功用？
-概念：五味子
 
-# 问题分析
-用户询问五味子的功用，其核心诉求是获取该药材在中医理论体系下的临床功效、药性特征以及具体的应用价值，即希望得到一份关于五味子药性的权威说明。
-背后的潜在需求通常涉及两个方面：一是实际的应用指导，如针对久咳、自汗或肾虚精滑等具体病症寻找用药依据；二是深层的理论探索，意图了解五味子如何通过其独特的“五味”属性，实现对人体五脏（心、肝、脾、肺、肾）的全面调理，体现了对中医敛肺滋肾、生津敛汗等治疗法则的兴趣。
-在知识领域方面，此问题横跨了中药学的多个核心板块。首先是性味归经，五味子因“五味俱全”而得名，尤以酸、甘为重，归肺、心、肾经；其次是功效辨析，涉及《神农本草经》中记载的“主益气，咳逆上气，劳伤羸瘦”等理论；再者是配伍应用，探讨五味子在经典方剂（如生脉散、小青龙汤）中如何通过与其他药物联动来发挥效用。
-这些概念之间的关联方式主要体现为药性与功效的高度统一。其酸涩之性决定了其收敛固涩的关联逻辑，即通过“酸能收敛”的原理，将肺气、汗液、精气等固摄于体内；而在配伍关系中，它常与熟地黄、山茱萸等药形成滋肾补肺的关联，或与人参、麦冬构成益气养阴的三角关联，体现了中医“药性带动功效，功效指导配伍”的严密逻辑链条。
-...
+def _combined_analysis(question, think, concepts, triplet, article) -> dict[str, str]:
+    """
+    Single LLM call producing the three downstream sections at once:
+      - 概念解析 (concept_analysis)
+      - 理论关联 (theory_connection)
+      - 学习建议 (learning_path)
 
-# 文献原文检索
-## 三元組
-五味子 (中藥名稱)
-    - 用法: 米汤送服
-    - 归经: 肾经 (歸經)
-    - 药用部位: 干燥成熟果实 (藥用部位)
-    - 英文名称：Schisandra
-    ...
-         
-## 文献
-如五味子固表止汗、乌梅全肺止咳、五倍子涩肠止酒、山茱英涩精止遗以及赤石脂固裔止带等。
-虚阳上浮 ”本品大热人肝肾，能使因下元虚训所致上浮之虚阳回归故里，名上昌引火归原。用治元阳亏虚，虚阳上浮的面赤、虚喘、汗出、心人、失眠、脉微弱者; 常与山茱英、五味子、人参、牡晟等同用。
-...
-         
----
-
-思考過程...
-
-<result> 
-五味子 --- 味酸甘性温，归肺、心、肾经，主要功效为收敛固涩、益气生津、补肾宁心，典型应用场景包括久咳虚喘、自汗盗汗、遗精滑精、久泻不止、津伤口渴、内热消渴、心悸失眠等病证。
-</result>
-         
-"""},
-
-        {'role': 'user', 'content': f"""\
-用户问题：{question}
-概念：{concept}
-
-# 问题分析
-{think}
-
-# 文献原文检索
-## 三元組
-{graph_rag}
-
-## 文献
-{article}
-
----
-
-"""
-        }]
-
-    result = complete_sync(message, temperature=0.3)
-    return tools.parse(result, tools.result_pattern)[0]
-
-def _theory_connection(question, concepts, triplet, article, concept_analysis) -> str:
-    prompt = """\
-你是资深中医药专家，擅长深度分析和知识关联。你的任務為根據以下提示，找出提示與用戶問題的关联。你可以加入思考過程，最後答案必須於 <result>, </result> 之內。注意，在概念解析，每一個知識點需要隔行。
-
-用户问题：五味子有什麼功用？
-概念：五味子
-
-# 文献原文检索
-## 三元組
-五味子 (中藥名稱)
-    - 用法: 米汤送服
-    - 归经: 肾经 (歸經)
-    - 药用部位: 干燥成熟果实 (藥用部位)
-    - 英文名称：Schisandra
-         
-## 文献
-如五味子固表止汗、乌梅全肺止咳、五倍子涩肠止酒、山茱英涩精止遗以及赤石脂固裔止带等。
-虚阳上浮 ”本品大热人肝肾，能使因下元虚训所致上浮之虚阳回归故里，名上昌引火归原。用治元阳亏虚，虚阳上浮的面赤、虚喘、汗出、心人、失眠、脉微弱者; 常与山茱英、五味子、人参、牡晟等同用。
-         
-# 概念解析
-五味子 --- 味酸甘性温，归肺、心、肾经，主要功效为收敛固涩、益气生津、补肾宁心，典型应用场景包括久咳虚喘、自汗盗汗、遗精滑精、久泻不止、津伤口渴、内热消渴、心悸失眠等病证。
-
----
-
-思考過程......
-
-<result>
-五味子（Schisandra）作為一種功能廣博的收斂藥，其乾燥成熟果實蘊含著調和五臟的深厚藥性。從中醫理論來看，五味子的核心功用在於其強大的「固攝」能力，這種特質體現在「對外固表」與「對內固脫」兩個層面。在對外方面，它能有效止汗，改善因體虛導致的自汗或盜汗；在對內方面，它歸入腎經，不僅能澀腸止瀉，解決脾腎虛寒帶來的久瀉問題，更能固攝腎氣，改善遺精與滑精的症狀。
-除了固澀作用，五味子在呼吸系統與體液調節上也扮演著重要角色。它具備斂肺止咳與平喘的功效，特別擅長處理肺虛久咳或是腎不納氣所引起的虛喘。同時，它能益氣生津，對於津傷口渴或是內熱消渴（如糖尿病症狀）有顯著的緩解作用。而在精神層面，五味子透過補益心腎之氣，發揮寧心安神的功能，是治療心悸、失眠及多夢的常用良藥。
-在處理極為危重的病症時，五味子更是不可或缺的「守護者」。當人體處於元陽虧虛、虛陽上浮的狀態時，它常與人參、山茱萸等藥材協同配伍，發揮收斂元氣、引火歸位的關鍵作用。在實際應用上，文獻記載可選用米湯送服，以溫和的方式發揮其藥效。
-......
-</result>
-        
-"""
-
-    input = f"""\
-用户问题：{question}
-概念：{concepts}
-
-# 文献原文检索
-## 三元組
-{triplet}
-         
-## 文献
-{article}
-         
-# 概念解析
-{concept_analysis}
-
-"""
-
-    message = [
-        {'role': 'system', 'content': prompt},
-        {'role': 'user', 'content': input}
-    ]
-
-    result = complete_sync(message, temperature=0.3)
-    return tools.parse(result, tools.result_pattern)[0]
-
-def _learning_path(question, concepts, triplet, article, concept_analysis):
+    Replaces the previous three sequential calls. All inputs are already
+    available after retrieval, so a unified prompt avoids redundant context
+    re-uploads and lets the model produce internally consistent output.
+    """
     system_prompt = """\
-你是资深中医药专家，擅长深度分析和知识关联。你的任務為根據以下提示，给出2-3条具体学习建议：
-- 推荐相关经典典籍（注明书名和相关章节）
-- 建议的学习路径或研究方向
-- 与该问题最相关的中医理论模块
+你是资深中医药专家，擅长深度分析和知识关联。基于「用户问题」「问题分析」「知识图谱三元组」「文献原文」，你需要在一次回复中产出三段独立内容：
 
-你可以加入思考過程，最後答案必須於 <result>, </result> 之內。
+1. 概念解析：逐一解读核心概念（性味归经、功效主治、典型应用场景），权威、准确，必要时引用经典著作并注明出处。
+2. 理论关联：将概念、三元组、文献内容与用户问题串联，论述其中医理论关联与配伍逻辑，体现"药性—功效—配伍"的完整链条。
+3. 学习建议：给出 2-3 条具体建议，包括推荐典籍（注明书名与章节）、学习路径或研究方向、相关中医理论模块。
 
+格式要求：
+- 可以在标签外加入思考过程
+- 最终答案必须按以下三个标签分别输出，缺一不可：
+  <concept_analysis>……</concept_analysis>
+  <theory_connection>……</theory_connection>
+  <learning_path>……</learning_path>
+- 各段落之间用两个换行符分隔；避免使用 markdown 代码块包裹标签
+- 三段内容彼此呼应但不重复
+
+示例：
 用户问题：五味子有什麼功用？
 概念：五味子
 
-# 文献原文检索
-## 三元組
-五味子 (中藥名稱)
-    - 用法: 米汤送服
-    - 归经: 肾经 (歸經)
-    - 药用部位: 干燥成熟果实 (藥用部位)
+<concept_analysis>
+五味子 --- 味酸甘性温，归肺、心、肾经，主要功效为收敛固涩、益气生津、补肾宁心，典型应用场景包括久咳虚喘、自汗盗汗、遗精滑精、久泻不止、津伤口渴、内热消渴、心悸失眠等病证。
+</concept_analysis>
 
-## 文献
-如五味子固表止汗、乌梅全肺止咳、五倍子涩肠止酒、山茱英涩精止遗以及赤石脂固裔止带等。
+<theory_connection>
+五味子（Schisandra）作為一種功能廣博的收斂藥，其核心功用在於「固攝」能力，包含「對外固表」與「對內固脫」兩個層面……（继续展开理论关联与配伍逻辑）
+</theory_connection>
 
-# 概念解析
-五味子 --- 味酸甘性温，归肺、心、肾经，主要功效为收敛固涩、益气生津、补肾宁心。
-
----
-
-思考過程......
-
-<result>
-**学习建议：**
-
-1.  **研读经典，理解补法精髓**：
-    *   **推荐典籍**：清代黄宫绣的《本草求真》。此书开创了按中药功效分类的体例，对人参等补虚药的功效、主治、宜忌有精辟论述。
-    *   **相关章节**：重点研读”收涩药”章节中五味子的条目。
-
-2.  **明确学习路径，从理论到应用**：
-    *   **第一步：掌握基础理论**：深入学习”气血津液学说”和”脏腑辨证”，这是理解五味子”补气”、”益脾肺”、”生津”功用的理论基石。
-    *   **第二步：研究经典方剂**：重点学习生脉散、小青龙汤等含五味子的方剂。
-
-3.  **相关中医理论模块**：
-    *   收涩法与固脱理论、肺肾相生理论、气阴两虚的辨证论治。
-</result>
+<learning_path>
+1. 研读经典：黄宫绣《本草求真》收涩药章节，理解收敛固涩理论。
+2. 学习路径：先掌握"气血津液学说"与"脏腑辨证"，再研究生脉散、小青龙汤等含五味子方剂。
+3. 相关理论模块：收涩法与固脱理论、肺肾相生理论、气阴两虚的辨证论治。
+</learning_path>
 """
 
     user_input = f"""\
 用户问题：{question}
 概念：{concepts}
 
+# 问题分析
+{think}
+
 # 文献原文检索
 ## 三元組
 {triplet}
@@ -362,10 +250,8 @@ def _learning_path(question, concepts, triplet, article, concept_analysis):
 ## 文献
 {article}
 
-# 概念解析
-{concept_analysis}
-
 ---
+请严格按 <concept_analysis>、<theory_connection>、<learning_path> 三个标签输出最终答案。
 """
 
     message = [
@@ -374,39 +260,37 @@ def _learning_path(question, concepts, triplet, article, concept_analysis):
     ]
 
     result = complete_sync(message, temperature=0.3)
-    parsed = tools.parse(result, tools.result_pattern)
-    # Fall back to raw result if the model omits <result> tags
-    return parsed[0] if parsed and parsed[0].strip() else result
+
+    def _pick(pattern: str) -> str:
+        parsed = tools.parse(result, pattern)
+        return parsed[0].strip() if parsed and parsed[0].strip() else ''
+
+    return {
+        'concept_analysis': _pick(_CONCEPT_TAG_PATTERN),
+        'theory_connection': _pick(_THEORY_TAG_PATTERN),
+        'learning_path': _pick(_LEARNING_TAG_PATTERN),
+        'raw': result,
+    }
 
 def generate_deep_thinking(input_text: str, extracted_concepts: list) -> str | None:
     """
-    Hybrid multi-step deep thinking pipeline.
-
-    Key design: Step 1 (问题分析) runs FIRST and its output is PARSED into a
-    structured question_analysis dict. That dict then drives all downstream
-    retrieval — RAG queries are sharpened with domain context, graph paths
-    are limited to concept pairs the question actually cares about, and
-    relation filtering focuses graph neighbours on the relevant edge type.
+    Hybrid deep-thinking pipeline — collapsed to two LLM calls.
 
     Data flow
     ---------
-    raw concepts
-        │
+    Step 1: 问题分析  (one LLM call — must run first, its `analysis` field
+                       drives the RAG query set)
         ▼
-    Step 1: 问题分析
-        │  understand, and expand the topic from user's question
+    Retrieval (no LLM):
+        A. KG triplets   — graph traversal
+        B. RAG passages  — document retrieval using analysis-guided queries
         ▼
-    Retrieval (all guided by question_analysis):
-        A. KG triplets     — graph traversal (app.py)
-        B. Vector search   — semantic neighbours (vector_search.py)
-        C. RAG             — document passages using focused search_queries
+    Step 2: 合并生成  (one LLM call producing 概念解析 / 理论关联 / 学习建议
+                       via <concept_analysis>/<theory_connection>/<learning_path> tags)
 
-        ▼
-    Step 2: 概念解析  (RAG passages as grounding evidence)
-        ▼
-    Step 3: 理论关联  (all four retrieval sources injected)
-        ▼
-    Step 4: 学习建议  (full memory of all prior steps)
+    Step 1 cannot be merged into Step 2 because Step 2 needs the retrieved
+    triplets and article passages as grounding, and retrieval itself needs
+    Step 1's analysis to form focused queries.
     """
 
     intermediate_states: list[tuple[str, Any]] = []
@@ -414,129 +298,44 @@ def generate_deep_thinking(input_text: str, extracted_concepts: list) -> str | N
     try:
         concepts_str = ', '.join(extracted_concepts) if extracted_concepts else '（无）'
 
-        # ==================================================================
-        # Step 1 — 问题分析
-        # Must run BEFORE retrieval so its output can guide all searches.
-        # ==================================================================
-        
-        # step1_resul = {'think': str, 'analysis': list[str]}
+        # Step 1 — 问题分析 (drives downstream retrieval)
         step1_result: dict = _question_analyze(input_text, concepts_str)
         tools.save_state(intermediate_states, step1_result=step1_result)
 
-        # ==================================================================
-        # Retrieval phase — all sources guided by question_analysis
-        # ==================================================================
-
-        # A. KG triplets (graph traversal via app.py)
-        # step2_result = {'kg_triplets': dict, 'triplets_text': str}
+        # Retrieval phase — guided by step1 analysis
         graph_rag_result: dict = _graph_rag(extracted_concepts)
         tools.save_state(intermediate_states, graph_rag_result=graph_rag_result)
 
         article_text = _article_rag(extracted_concepts, analysis=step1_result['analysis'])
         tools.save_state(intermediate_states, article_text=article_text)
 
-        # if IS_EXPERIMENTAL:
-        #     # B. Vector search (semantic neighbourhood)
-        #     try:
-        #         # Use focused search_queries from question_analysis instead of raw concepts
-        #         vector_results  = vector_search_concepts(
-        #             extracted_concepts, top_k=1
-        #         )
-        #         vector_triplets = structured_to_triplets(vector_results)
-        #         vector_text     = format_vector_results_for_prompt(vector_results)
-
-        #         aton.debug_print(vector_text)
-                
-        #         merged_triplets = kg_triplets + [
-        #             t for t in vector_triplets
-        #             if (t['subject'], t['predicate'], t['object'])
-        #             not in {(x['subject'], x['predicate'], x['object']) for x in kg_triplets}
-        #         ]
-        #     except Exception as e:
-        #         aton.error_print(f"[hybrid] Vector search failed: {e}")
-        #         vector_text, merged_triplets = "（向量检索失败）", kg_triplets
-
-        #     # D. Graph topology — guided by relation_filter + focus_pairs
-        #     if analyzer := _get_analyzer():
-        #         graph_hints = _graph_concept_hints(extracted_concepts, question_analysis, analyzer)
-        #         aton.debug_print(graph_hints)
-        #     else:
-        #         graph_hints = "（图谱拓扑分析未启用）"
-        #         aton.error_print('analyer is disabled')
-
-        # ==================================================================
-        # Step 2 — 概念解析
-        # Grounded in RAG passages scoped to the question's domain focus.
-        # ==================================================================
-
-        step2_result: str | None = None
+        # Step 2 — single merged LLM call: 概念解析 + 理论关联 + 学习建议
         try:
-            step2_result = _concepts_analysis(
+            combined = _combined_analysis(
                 input_text,
                 think=step1_result['think'],
-                concept=concepts_str,
+                concepts=concepts_str,
+                triplet=graph_rag_result['triplets_text'],
                 article=article_text,
-                graph_rag=graph_rag_result['triplets_text'])
-            tools.save_state(intermediate_states, step2_result=step2_result)
-        except Exception as e2:
-            print(f"深度思考 Step2 失败，返回 Step1: {e2}")
-            return "\n\n".join([
-                f"# 问题分析\n{step1_result['think']}",
-                f'# metadata\n##triplets {graph_rag_result["triplets_text"]}\n\n##article\n{article_text}'
-            ])
-
-        # ==================================================================
-        # Step 3 — 理论关联
-        # All four retrieval sources, with graph hints already focused by
-        # question analysis (relation-filtered neighbours + priority paths).
-        # ==================================================================
-
-        step3_result: str | None = None
-        try:
-            step3_result = _theory_connection(
-                input_text,
-                concepts_str,
-                graph_rag_result['triplets_text'],
-                article_text,
-                step2_result
             )
-            tools.save_state(intermediate_states, step3_result=step3_result)
-        except Exception as e3:
-            print(f"深度思考 Step3 失败，返回 Step1+2: {e3}")
+            tools.save_state(intermediate_states, combined=combined)
+        except Exception as e2:
+            print(f"深度思考合并步骤失败，返回 Step1: {e2}")
             return "\n\n".join([
                 f"# 问题分析\n{step1_result['think']}",
-                f"# 概念解析\n{step2_result}",
                 f'# metadata\n##triplets {graph_rag_result["triplets_text"]}\n\n##article\n{article_text}'
             ])
-
-        # ==================================================================
-        # Step 4 — 学习建议 (full memory of all prior steps)
-        # ==================================================================
-
-        step4_result = _learning_path(
-            input_text,
-            concepts_str,
-            graph_rag_result['triplets_text'],
-            article_text,
-            step3_result
-        )
 
         aton.debug_print(intermediate_states)
 
-        tools.save_state(intermediate_states, step4_result=step4_result)
-
-        # ==================================================================
-        # Assemble
-        # ==================================================================
         final = "\n\n".join([
             f"# 问题分析\n{step1_result['think']}",
-            f"# 概念解析\n{step2_result}",
-            f"# 理论关联\n{step3_result}",
-            f"# 学习建议\n{step4_result}",
+            f"# 概念解析\n{combined['concept_analysis']}",
+            f"# 理论关联\n{combined['theory_connection']}",
+            f"# 学习建议\n{combined['learning_path']}",
             f'# metadata\n##triplets {graph_rag_result["triplets_text"]}\n\n##article\n{article_text}'
         ])
 
-        # aton.debug_print(intermediate_states)
         return final
 
     except Exception as e:

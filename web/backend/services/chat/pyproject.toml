@@ -15,6 +15,7 @@ dependencies = [
     "cryptography>=46.0.5",
     "flask-cors>=4.0.0",
     "neo4j>=5.17.0",
+    "gunicorn>=21.2.0",
 ]
 
 [tool.setuptools.packages.find]

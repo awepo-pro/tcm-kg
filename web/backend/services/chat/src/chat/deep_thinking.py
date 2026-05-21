@@ -20,15 +20,19 @@ import shared.aton as aton
 import shared.config as shared_config
 import shared.tools as tools
 import logging
+import threading
 
 logger = logging.getLogger(__name__)
 
 _embedder = None
+_embedder_lock = threading.Lock()
 
 def _get_embedder() -> HuggingFaceEmbedding:
     global _embedder
     if _embedder is None:
-        _embedder = HuggingFaceEmbedding(model_name="paraphrase-multilingual-MiniLM-L12-v2")
+        with _embedder_lock:
+            if _embedder is None:
+                _embedder = HuggingFaceEmbedding(model_name="paraphrase-multilingual-MiniLM-L12-v2")
     return _embedder
 
 

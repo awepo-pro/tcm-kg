@@ -25,14 +25,17 @@ from shared.aton_logging import log_manager, log_run
 _scope_validator = ScopeValidator()
 
 _word_retriever: MarkdownWordRetriever | None = None
+_word_retriever_lock = threading.Lock()
 
 def _get_word_retriever() -> MarkdownWordRetriever | None:
     global _word_retriever
     if _word_retriever is None:
-        try:
-            _word_retriever = MarkdownWordRetriever(data_dir=Config.RAG_DATA_DIR)
-        except Exception as e:
-            print(f"[word_retriever] unavailable: {e}")
+        with _word_retriever_lock:
+            if _word_retriever is None:
+                try:
+                    _word_retriever = MarkdownWordRetriever(data_dir=Config.RAG_DATA_DIR)
+                except Exception as e:
+                    print(f"[word_retriever] unavailable: {e}")
     return _word_retriever
 
 log_run()
@@ -134,6 +137,15 @@ db_name = DB_CONFIG['database']
 app.config['SQLALCHEMY_DATABASE_URI'] = f"mysql+pymysql://web_test:pass123@{db_host}/tcm_chat_db"
 # app.config['SQLALCHEMY_DATABASE_URI'] = f'mysql+{driver}://{db_user}:{db_pass}@{db_host}/{db_name}'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+# Sized for 1 gunicorn worker × 16 gthread threads plus background generation
+# threads. pool_pre_ping survives MySQL idle-disconnects behind load balancers.
+app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+    'pool_size': 20,
+    'max_overflow': 40,
+    'pool_recycle': 1800,
+    'pool_pre_ping': True,
+    'pool_timeout': 10,
+}
 
 db = SQLAlchemy(app)
 login_manager = LoginManager()
@@ -446,7 +458,10 @@ def _run_generation_background(task_id, message_text, conv_id,
     # ── b. LLM streaming — accumulate into task partial buffer ────────────
     system_prompt = _build_system_prompt("chat_con", deep_thinking, word_rag_context=word_rag_context)
 
-    # Build history from DB so it's always up to date
+    # Build history from DB so it's always up to date.
+    # Explicitly remove() the session so its DB connection is returned to the
+    # pool before the long LLM streaming phase below — otherwise this thread
+    # would hold a pooled connection for the full duration of the stream.
     with app.app_context():
         try:
             msgs_db = Message.query.filter_by(conversation_id=conv_id).order_by(Message.created_at.asc()).all()
@@ -457,6 +472,8 @@ def _run_generation_background(task_id, message_text, conv_id,
             ]
         except Exception:
             history_msgs = [{"role": "user", "content": message_text}]
+        finally:
+            db.session.remove()
 
     openai_messages = [
         {"role": "system", "content": system_prompt},
@@ -579,11 +596,23 @@ def conversation_stream(conv_id):
     if not conv or conv.user_id != current_user.id:
         return jsonify({"error": "not found"}), 404
 
+    # Release the pooled DB connection BEFORE entering the long-lived
+    # generator. Without this (and without dropping stream_with_context
+    # below), the Flask-SQLAlchemy session stays checked out for the
+    # whole stream and the connection pool drains within a few users.
+    db.session.close()
+
     def generate():
         last_partial = None
-        POLL_INTERVAL = 0.25  # internal check every 250ms, emit only on change
+        POLL_INTERVAL = 0.25       # internal check every 250ms, emit only on change
+        MAX_STREAM_SECONDS = 600   # hard ceiling: no single stream holds a worker forever
+        start = time.time()
 
         while True:
+            if time.time() - start > MAX_STREAM_SECONDS:
+                yield f"event: done\ndata: {json.dumps({'timeout': True})}\n\n"
+                return
+
             task = _task_get(task_id)
 
             if not task:
@@ -609,7 +638,7 @@ def conversation_stream(conv_id):
             time.sleep(POLL_INTERVAL)
 
     return Response(
-        stream_with_context(generate()),
+        generate(),
         mimetype="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -993,8 +1022,17 @@ def _stream_response(input_text, history, conv_id, task_type="chat_con",
 
 
 def run():
-    logger.info(f'MODE: {"DEBUG" if Config.IS_PRODUCTION else "PRODUCTION"}')
-    app.run(port=5001, debug=Config.IS_PRODUCTION, host='0.0.0.0')
+    is_dev = not Config.IS_PRODUCTION
+    logger.info(f'MODE: {"DEBUG" if is_dev else "PRODUCTION"}')
+    # use_reloader=False keeps a single process so the in-memory _tasks
+    # registry isn't duplicated by Werkzeug's stat-reloader.
+    app.run(
+        port=5001,
+        host='0.0.0.0',
+        debug=is_dev,
+        threaded=True,
+        use_reloader=False,
+    )
 
 if __name__ == '__main__':
     run()

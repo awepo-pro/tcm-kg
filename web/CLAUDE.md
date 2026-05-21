@@ -15,6 +15,24 @@ sudo docker compose up
 
 The `data-loader` service automatically imports TCM knowledge graph dumps from `load_tcm/dump/` into Neo4j on first run (skips if data already exists).
 
+## Worktree Data Setup (IMPORTANT)
+
+Large data folders live only in the **main checkout** at `/home/anton/tcm_kg/web/` and are not carried into git worktrees. Before running/testing the stack from a worktree, symlink them in:
+
+```bash
+# Run from the worktree root
+ln -s /home/anton/tcm_kg/web/load_tcm/dump load_tcm/dump
+ln -s /home/anton/tcm_kg/web/backend/services/chat/data backend/services/chat/data
+```
+
+Paths and rationale:
+- `load_tcm/dump/` (~1.5 GB) — Neo4j JSON dumps consumed by the `data-loader` service.
+- `backend/services/chat/data/` (~19 MB) — RAG markdown chapters (`test_data/`) + FAISS index (`faiss_storage/`).
+
+Why symlinks, not copies: avoid duplicating gigabytes per worktree, keep data in sync with the main checkout, and Docker bind-mounts follow symlinks on Linux without issue. These symlinks are local-only and should not be committed.
+
+`.env` and `.cloudflared/` may also need to be copied or symlinked from the main checkout if missing.
+
 ## Required Environment Variables
 
 Create a `.env` file in the root:

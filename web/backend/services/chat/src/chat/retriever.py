@@ -48,7 +48,7 @@ class TraditionalRAG:
         data_dir: str | Path = "./test_data",
         # Default embedding model matches the one used in vector_search.py
         # so the same local weights are reused without downloading twice.
-        embedding_model: str = "paraphrase-multilingual-MiniLM-L12-v2",
+        embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
         llm_model: str = "deepseek-chat",
         similarity_threshold: float = 0.65,
         temperature: float = 0.7,

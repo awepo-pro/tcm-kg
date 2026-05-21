@@ -28,7 +28,7 @@ _embedder = None
 def _get_embedder() -> HuggingFaceEmbedding:
     global _embedder
     if _embedder is None:
-        _embedder = HuggingFaceEmbedding(model_name="paraphrase-multilingual-MiniLM-L12-v2")
+        _embedder = HuggingFaceEmbedding(model_name="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2")
     return _embedder
 
 
@@ -423,7 +423,7 @@ def _get_rag() -> "TraditionalRAG | None":
                 # model weights are shared and only downloaded once
                 embedding_model=os.getenv(
                     "RAG_EMBEDDING_MODEL",
-                    "paraphrase-multilingual-MiniLM-L12-v2",
+                    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
                 ),
                 # DeepSeek LLM — no OpenAI API key required
                 llm_model=os.getenv("DEEPSEEK_CHAT_MODEL", "deepseek-chat"),

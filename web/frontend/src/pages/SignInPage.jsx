@@ -1,5 +1,5 @@
 // pages/SignInPage.jsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -95,13 +95,13 @@ export default function SignInPage() {
 }
 
 function BotanicalLeaves() {
-  const leaves = Array.from({ length: 22 }, (_, i) => {
+  const leaves = useMemo(() => Array.from({ length: 22 }, (_, i) => {
     const size  = 12 + Math.random() * 22;
     const left  = Math.random() * 100;
     const dur   = 14 + Math.random() * 22;
     const delay = -(Math.random() * dur);
     return { i, glyph: GLYPHS[Math.floor(Math.random() * GLYPHS.length)], size, left, dur, delay };
-  });
+  }), []);
   return (
     <div className={styles.botanicals}>
       {leaves.map(({ i, glyph, size, left, dur, delay }) => (

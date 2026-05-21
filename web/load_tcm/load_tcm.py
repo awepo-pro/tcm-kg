@@ -16,13 +16,15 @@ loader = ChineseKnowledgeGraphLoader(
 
 # Skip if database already has data
 count = loader.execute_query("MATCH (n) RETURN count(n) AS count")[0]["count"]
+if count != 0:
+    print(f"Database neo4j already has {count} nodes, Now start over again")
+
+for dump_path in dump_folder.iterdir():
+    db_name = dump_path.stem
+
+    print(f'importing {dump_path}')
+    loader.import_from_json(dump_path)
+
+
+count = loader.execute_query("MATCH (n) RETURN count(n) AS count")[0]["count"]
 print(count)
-
-if count > 0:
-    print(f"Database neo4j already has {count} nodes, skipping...")
-else:
-    for dump_path in dump_folder.iterdir():
-        db_name = dump_path.stem
-
-        print(f'importing {dump_path}')
-        loader.import_from_json(dump_path)

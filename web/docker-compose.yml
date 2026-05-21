@@ -51,8 +51,6 @@ services:
     build:
       context: .
       dockerfile: backend/services/chat/Dockerfile
-      ssh:
-        - default
     ports:
       - "5001:5001"
     environment:
@@ -86,8 +84,6 @@ services:
     build:
       context: ./backend
       dockerfile: services/graph/Dockerfile
-      ssh:
-        - default
     ports:
       - "5000:5000"
     environment:

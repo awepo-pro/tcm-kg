@@ -1,9 +1,14 @@
-# syntax=docker/dockerfile:1.6
 # ── Stage 1: Build the React/Vite frontend ──────────────────────────────────
-FROM node:20-slim AS frontend-builder
+# node:20-slim ships npm 10.8.2 which has the "Exit handler never called!" bug
+# that silently aborts installs (no vite in node_modules/.bin). node:22-slim
+# ships npm 10.9.8, which installs correctly. Verified by reproduction.
+FROM node:22-slim AS frontend-builder
 WORKDIR /frontend
 COPY frontend/package*.json ./
-RUN npm ci
+# --include=dev forces devDependencies (vite, eslint, etc.) regardless of any
+# inherited NODE_ENV. npm cache mount speeds up rebuilds.
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --include=dev
 COPY frontend/ ./
 RUN npm run build
 # Output: /frontend/dist/
@@ -19,14 +24,6 @@ ENV UV_PROJECT_ENVIRONMENT=/app/.venv
 ENV UV_HTTP_TIMEOUT=300
 ENV PYTHONUNBUFFERED=1
 
-# Git + SSH client are required to resolve the private `podbug` dependency
-# declared in shared/pyproject.toml as `git = "ssh://git@github.com/..."`.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends git openssh-client ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p -m 0700 /root/.ssh \
-    && ssh-keyscan github.com >> /root/.ssh/known_hosts 2>/dev/null
-
 # 1. Copy RAG data
 COPY backend/services/chat/data ./services/chat/data
 
@@ -40,15 +37,14 @@ COPY backend/shared ./shared
 COPY backend/services/chat/pyproject.toml ./services/chat/
 
 # 5. Install dependencies only (cached layer - no source needed yet)
-#    --mount=type=ssh forwards the host SSH agent so the private podbug repo can be cloned.
-RUN --mount=type=ssh --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package chat --no-install-project
 
 # 6. Copy application source
 COPY backend/services/chat/src ./services/chat/src
 
 # Install the project itself (deps already cached above)
-RUN --mount=type=ssh --mount=type=cache,target=/root/.cache/uv \
+RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package chat
 
 # 7. Copy the built frontend where Flask expects it

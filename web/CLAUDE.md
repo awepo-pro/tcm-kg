@@ -15,6 +15,27 @@ sudo docker compose up
 
 The `data-loader` service automatically imports TCM knowledge graph dumps from `load_tcm/dump/` into Neo4j on first run (skips if data already exists).
 
+### Docker Iteration Loop (IMPORTANT)
+
+The service Dockerfiles bake `backend/shared/` and `backend/services/<svc>/src/` into the image via `COPY` at build time. **Editing those files on the host and running `docker compose restart` will NOT pick up the change** — the image is immutable, and `restart` only re-runs the same CMD against the existing image layers.
+
+To apply a source change pick one of:
+
+1. **Rebuild the image** (always works, slowest):
+   ```bash
+   docker compose up -d --build chat-service graph-service
+   ```
+
+2. **`docker compose watch`** (fastest dev loop, but with caveats):
+   - Requires the target container to be **running** — a crashed/Exited container cannot be sync'd into; rebuild first to recover.
+   - Current `develop.watch` rules use `action: sync`, which only copies files into the container; the running Python process will not re-import them. For shared-library edits to take effect, change the rule to `action: sync+restart` (see `docker-compose.yml`).
+   - `docker compose watch` does NOT start services. Use `docker compose up --watch` to start + watch in one shot. `docker compose --watch` is not a valid top-level invocation — `--watch` is an `up` subcommand flag.
+
+3. **Bind-mount override for development** (no rebuild, no watch needed):
+   Add `docker-compose.override.yml` with `volumes: - ./backend/shared/src:/app/shared/src` (and the same for service `src/`); then plain `docker compose restart` is enough because the host directory shadows the image's baked-in copy.
+
+See `mistakes.md` → `[DOCKER-01]` for the full incident and decision tree.
+
 ## Required Environment Variables
 
 Create a `.env` file in the root:
